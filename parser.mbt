@@ -154,6 +154,14 @@ fn parse_heading_line(trimmed : String) -> (Int32, String)? {
   while end > level && chars[end - 1] == ' ' {
     end = end - 1
   }
+  // Strip optional closing ATX hashes (e.g. `## Title ##`)
+  let mut hash_end = end
+  while hash_end > level + 1 && chars[hash_end - 1] == '#' {
+    hash_end = hash_end - 1
+  }
+  if hash_end < end && (hash_end == level + 1 || chars[hash_end - 1] == ' ') {
+    end = hash_end
+  }
   let content = trim_str(chars_slice(chars, level + 1, end))
   Some((level, content))
 }
@@ -501,6 +509,32 @@ fn is_block_start(lines : Array[String], idx : Int32) -> Bool {
 }
 
 ///|
+/// Find closing `)` for a Markdown URL, supporting balanced inner parentheses
+/// such as `https://en.wikipedia.org/wiki/Markdown_(markup)`.
+fn find_url_close_paren(chars : Array[Char], start : Int32) -> Int32 {
+  let len = chars.length()
+  let mut j = start
+  let mut depth = 0
+  while j < len {
+    let ch = chars[j]
+    if ch == '\\' && j + 1 < len {
+      j = j + 2
+      continue
+    }
+    if ch == '(' {
+      depth = depth + 1
+    } else if ch == ')' {
+      if depth == 0 {
+        return j
+      }
+      depth = depth - 1
+    }
+    j = j + 1
+  }
+  len
+}
+
+///|
 fn parse_inlines_with_refs(
   text : String,
   refs : Array[(String, String)],
@@ -539,16 +573,36 @@ fn parse_inlines_with_refs(
       continue
     }
 
-    // Inline code: `...`
+    // Inline code: ``...`` or `...`
     if c == '`' {
-      let mut j = i + 1
-      while j < len && chars[j] != '`' {
+      let mut ticks = 0
+      while i + ticks < len && chars[i + ticks] == '`' {
+        ticks = ticks + 1
+      }
+      let mut j = i + ticks
+      let mut found = -1
+      while j + ticks <= len {
+        let mut matched = true
+        for k in 0..<ticks {
+          if chars[j + k] != '`' {
+            matched = false
+            break
+          }
+        }
+        if matched &&
+          (j == i + ticks || chars[j - 1] != '`') &&
+          (j + ticks == len || chars[j + ticks] != '`') {
+          found = j
+          break
+        }
         j = j + 1
       }
-      if j < len {
+      if found >= 0 {
         flush_text()
-        out.push(Code(chars_slice(chars, i + 1, j)))
-        i = j + 1
+        let raw = chars_slice(chars, i + ticks, found)
+        let code_text = if ticks > 1 { trim_str(raw) } else { raw }
+        out.push(Code(code_text))
+        i = found + ticks
         continue
       }
     }
@@ -578,10 +632,7 @@ fn parse_inlines_with_refs(
         close_bracket = close_bracket + 1
       }
       if close_bracket + 1 < len && chars[close_bracket + 1] == '(' {
-        let mut close_paren = close_bracket + 2
-        while close_paren < len && chars[close_paren] != ')' {
-          close_paren = close_paren + 1
-        }
+        let close_paren = find_url_close_paren(chars, close_bracket + 2)
         if close_paren < len {
           flush_text()
           let alt = chars_slice(chars, i + 2, close_bracket)
@@ -593,17 +644,14 @@ fn parse_inlines_with_refs(
       }
     }
 
-    // Inline link [label](url) OR Reference link [label][ref]
+    // Inline link [label](url), full/collapsed ref [label][ref], or shortcut ref [label]
     if c == '[' {
       let mut close_bracket = i + 1
       while close_bracket < len && chars[close_bracket] != ']' {
         close_bracket = close_bracket + 1
       }
       if close_bracket + 1 < len && chars[close_bracket + 1] == '(' {
-        let mut close_paren = close_bracket + 2
-        while close_paren < len && chars[close_paren] != ')' {
-          close_paren = close_paren + 1
-        }
+        let close_paren = find_url_close_paren(chars, close_bracket + 2)
         if close_paren < len {
           flush_text()
           let label = chars_slice(chars, i + 1, close_bracket)
@@ -629,6 +677,14 @@ fn parse_inlines_with_refs(
           } else {
             missing_refs.push((line_no, ref_key))
           }
+        }
+      } else if close_bracket < len && close_bracket > i + 1 {
+        let label = chars_slice(chars, i + 1, close_bracket)
+        if lookup_ref(refs, label) is Some(url) {
+          flush_text()
+          out.push(Link(label, url))
+          i = close_bracket + 1
+          continue
         }
       }
     }

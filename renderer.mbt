@@ -26,7 +26,9 @@ fn is_safe_url(url : String) -> Bool {
     return false
   }
   let lower = normalize_lang(trimmed)
-  if lower.has_prefix("javascript:") || lower.has_prefix("vbscript:") {
+  if lower.has_prefix("javascript:") ||
+    lower.has_prefix("vbscript:") ||
+    (lower.has_prefix("data:") && !lower.has_prefix("data:image/")) {
     return false
   }
   true
@@ -443,7 +445,8 @@ fn render_blocks(
         buf.write_string(t.code_bg)
         buf.write_string(";\">")
         if ctx.opts.show_mac_code_header {
-          let label = if trim_str(lang) == "" { "code" } else { lang }
+          let norm = normalize_lang(lang)
+          let label = if norm == "" { "code" } else { norm }
           buf.write_string(
             "<section style=\"display:flex;align-items:center;justify-content:space-between;padding:8px 12px;background:rgba(255,255,255,0.06);border-bottom:1px solid rgba(255,255,255,0.08);\">",
           )
