@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>wxmd · MoonBit 微信公众号 Markdown 排版编译器</title>
+  <title>wxmd v0.2 · MoonBit 微信公众号 Markdown 排版编译器</title>
   <style>
     :root {
       --bg: #f1f5f9;
@@ -11,8 +11,6 @@
       --border: #e2e8f0;
       --text: #0f172a;
       --muted: #64748b;
-      --accent: #2563eb;
-      --accent-hover: #1d4ed8;
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -27,11 +25,16 @@
     header {
       background: var(--surface);
       border-bottom: 1px solid var(--border);
-      padding: 10px 18px;
+      padding: 8px 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .header-row {
       display: flex;
       align-items: center;
       justify-content: space-between;
-      gap: 12px;
+      gap: 10px;
       flex-wrap: wrap;
     }
     .brand {
@@ -48,27 +51,22 @@
       border-radius: 6px;
       letter-spacing: 0.04em;
     }
-    .brand h1 {
-      font-size: 15px;
-      font-weight: 700;
-    }
-    .brand span {
-      font-size: 12px;
-      color: var(--muted);
-    }
+    .brand h1 { font-size: 15px; font-weight: 700; }
+    .brand span { font-size: 12px; color: var(--muted); }
     .toolbar {
       display: flex;
       align-items: center;
-      gap: 10px;
+      gap: 8px;
       flex-wrap: wrap;
     }
     .theme-group {
       display: flex;
-      gap: 6px;
+      gap: 4px;
       background: #f8fafc;
-      padding: 4px;
+      padding: 3px;
       border-radius: 8px;
       border: 1px solid var(--border);
+      flex-wrap: wrap;
     }
     .theme-btn {
       display: flex;
@@ -77,7 +75,7 @@
       border: 1px solid transparent;
       background: transparent;
       color: var(--text);
-      padding: 4px 10px;
+      padding: 4px 9px;
       border-radius: 6px;
       font-size: 12px;
       cursor: pointer;
@@ -95,10 +93,35 @@
       border-radius: 50%;
       display: inline-block;
     }
-    label.toggle {
+    .color-box {
       display: flex;
       align-items: center;
       gap: 5px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 7px;
+      padding: 3px 8px;
+      font-size: 12px;
+    }
+    .color-box input[type="color"] {
+      width: 20px;
+      height: 20px;
+      border: none;
+      background: transparent;
+      cursor: pointer;
+    }
+    .link-reset {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-size: 11px;
+      cursor: pointer;
+      text-decoration: underline;
+    }
+    label.toggle {
+      display: flex;
+      align-items: center;
+      gap: 4px;
       font-size: 12px;
       color: var(--text);
       cursor: pointer;
@@ -106,7 +129,7 @@
     }
     select {
       font-size: 12px;
-      padding: 5px 8px;
+      padding: 4px 7px;
       border-radius: 6px;
       border: 1px solid var(--border);
       background: #fff;
@@ -116,12 +139,11 @@
       border: 1px solid var(--border);
       background: #fff;
       color: var(--text);
-      padding: 6px 12px;
+      padding: 5px 11px;
       border-radius: 7px;
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
-      transition: background 0.15s;
     }
     .btn:hover { background: #f8fafc; }
     .btn-primary {
@@ -130,7 +152,28 @@
       color: #fff;
     }
     .btn-primary:hover { background: #06ad56; }
-
+    .tab-group {
+      display: flex;
+      gap: 4px;
+      background: #e2e8f0;
+      padding: 2px;
+      border-radius: 6px;
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      padding: 3px 10px;
+      border-radius: 5px;
+      font-size: 12px;
+      cursor: pointer;
+      color: #475569;
+      font-weight: 600;
+    }
+    .tab-btn.active {
+      background: #fff;
+      color: #0f172a;
+      box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
+    }
     .workspace {
       flex: 1;
       display: grid;
@@ -147,17 +190,18 @@
     .pane-header {
       background: #f8fafc;
       border-bottom: 1px solid var(--border);
-      padding: 7px 14px;
+      padding: 6px 14px;
       font-size: 12px;
       color: var(--muted);
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
+      flex-wrap: wrap;
     }
     .stats-bar {
       display: flex;
-      gap: 12px;
+      gap: 10px;
       font-size: 12px;
       color: var(--muted);
     }
@@ -168,7 +212,7 @@
       border: none;
       outline: none;
       resize: none;
-      padding: 18px 20px;
+      padding: 16px 18px;
       font-family: "JetBrains Mono", Menlo, Consolas, "PingFang SC", monospace;
       font-size: 13.5px;
       line-height: 1.7;
@@ -178,7 +222,7 @@
     .preview-wrap {
       flex: 1;
       overflow-y: auto;
-      padding: 20px;
+      padding: 18px;
       background: #e2e8f0;
       display: flex;
       justify-content: center;
@@ -199,6 +243,19 @@
       padding: 18px 16px;
       border: 6px solid #1e293b;
       border-radius: 26px;
+    }
+    .source-view {
+      display: none;
+      flex: 1;
+      overflow: auto;
+      background: #0f172a;
+      color: #cbd5e1;
+      padding: 16px 18px;
+      font-family: Menlo, Consolas, monospace;
+      font-size: 12.5px;
+      line-height: 1.65;
+      white-space: pre-wrap;
+      word-break: break-all;
     }
     .lint-panel {
       background: #fff;
@@ -248,44 +305,53 @@
 </head>
 <body>
   <header>
-    <div class="brand">
-      <span class="brand-badge">wxmd</span>
-      <div>
-        <h1>微信公众号 Markdown 排版编译器</h1>
-        <span>纯 MoonBit 核心引擎 · 零依赖内联样式</span>
+    <div class="header-row">
+      <div class="brand">
+        <span class="brand-badge">wxmd v0.2</span>
+        <div>
+          <h1>微信公众号 Markdown 排版编译器</h1>
+          <span>纯 MoonBit 核心引擎 · 6 套主题 + 自定义主色 · 自动草稿保存</span>
+        </div>
+      </div>
+      <div class="toolbar">
+        <button class="btn" id="loadSample">重置示例</button>
+        <button class="btn" id="loadLintDemo">体检测试样例</button>
+        <button class="btn" id="downloadHtml">下载 .html</button>
+        <button class="btn" id="copyHtml">复制 HTML</button>
+        <button class="btn btn-primary" id="copyWechat">一键复制到公众号</button>
       </div>
     </div>
 
-    <div class="toolbar">
-      <div class="theme-group" id="themeGroup"></div>
+    <div class="header-row">
+      <div class="toolbar">
+        <div class="theme-group" id="themeGroup"></div>
+        <div class="color-box" title="自定义主色（实时覆盖主题强调色）">
+          <span>主色</span>
+          <input type="color" id="customColor" value="#2563eb" />
+          <button class="link-reset" id="resetColor">默认</button>
+        </div>
+      </div>
 
-      <label class="toggle">
-        <input type="checkbox" id="optFootnotes" checked />
-        外链转文末脚注
-      </label>
-
-      <label class="toggle">
-        <input type="checkbox" id="optMacHeader" checked />
-        Mac 代码头
-      </label>
-
-      <select id="optFontSize" title="正文字号">
-        <option value="14">14px</option>
-        <option value="15" selected>15px</option>
-        <option value="16">16px</option>
-        <option value="17">17px</option>
-      </select>
-
-      <button class="btn" id="toggleViewport">切换手机视图</button>
-      <button class="btn" id="copyHtml">复制 HTML 源码</button>
-      <button class="btn btn-primary" id="copyWechat">一键复制到公众号</button>
+      <div class="toolbar">
+        <label class="toggle"><input type="checkbox" id="optFootnotes" checked />外链转脚注</label>
+        <label class="toggle"><input type="checkbox" id="optMacHeader" checked />Mac 代码头</label>
+        <label class="toggle"><input type="checkbox" id="optToc" />文章目录</label>
+        <label class="toggle"><input type="checkbox" id="optMeta" checked />阅读信息栏</label>
+        <label class="toggle"><input type="checkbox" id="optSpacing" checked />中英文间距</label>
+        <select id="optFontSize" title="正文字号">
+          <option value="14">14px</option>
+          <option value="15" selected>15px</option>
+          <option value="16">16px</option>
+          <option value="17">17px</option>
+        </select>
+      </div>
     </div>
   </header>
 
   <main class="workspace">
     <section class="pane">
       <div class="pane-header">
-        <span>Markdown 原文（实时由 MoonBit 编译）</span>
+        <span>Markdown 原文（纯 MoonBit 实时编译）</span>
         <div class="stats-bar" id="statsBar"></div>
       </div>
       <textarea id="editor" spellcheck="false"></textarea>
@@ -294,12 +360,19 @@
 
     <section class="pane">
       <div class="pane-header">
-        <span>微信公众号排版实时预览</span>
-        <span id="viewportLabel">桌面宽屏视图</span>
+        <div class="tab-group">
+          <button class="tab-btn active" id="tabPreview">实时预览</button>
+          <button class="tab-btn" id="tabSource">内联 HTML 源码</button>
+        </div>
+        <div class="toolbar">
+          <button class="btn" id="toggleViewport">切换手机视图</button>
+          <span id="viewportLabel">桌面宽屏视图</span>
+        </div>
       </div>
-      <div class="preview-wrap">
+      <div class="preview-wrap" id="previewWrap">
         <div class="preview-canvas" id="preview"></div>
       </div>
+      <pre class="source-view" id="sourceView"></pre>
     </section>
   </main>
 
@@ -307,67 +380,106 @@
 
   <script type="module">
     import {
-      render_wechat_html,
+      render_wechat_html_v2,
       list_themes_json,
       analyze_json,
       lint_json,
     } from '../_build/js/debug/build/wxmd.js';
 
-    const SAMPLE_MD = `# 用 MoonBit 打造微信公众号 Markdown 排版编译器
+    const STORAGE_KEY = 'wxmd_draft_v02';
 
-微信公众号编辑器会自动过滤 \`<style>\` 样式表，并且正文里的外链无法直接点击。**wxmd** 使用纯 MoonBit 将 Markdown 实时编译为 **100% 内联样式 HTML**，直接粘贴到公众号后台即可完整保留排版。
+    const SAMPLE_MD = `---
+title: 用 MoonBit 打造微信公众号 Markdown 排版编译器
+author: Allmlhy
+date: 2026-12-23
+summary: 零依赖纯 MoonBit 实现 Markdown AST 解析、100% 内联样式编译、外链去重转脚注、词法高亮与微信发布前体检。
+---
 
-> [!TIP]
-> 本项目核心解析器、主题内联编译器、代码高亮器与微信兼容性体检全部由 **MoonBit** 编写，支持同时发布到 [mooncakes.io](https://mooncakes.io) 与浏览器端零依赖运行。
+[TOC]
 
 ## 为什么选择纯 MoonBit 实现？
 
-1. **强类型 AST 解析**：彻底避免正则替换造成的标签嵌套错乱。
-2. **外链自动转文末脚注**：重复引用同一链接（例如再次提到 [mooncakes.io](https://mooncakes.io)）会自动去重编号。
-3. **纯内联语法高亮**：代码块直接输出带 \`style="color:..."\` 的 \`<span>\`，贴入微信不丢色。
+微信公众号编辑器会自动过滤 \`<style>\` 样式表，而且正文里的外链无法直接点击。**wxmd v0.2** 将 Markdown 实时编译为 ==100% 内联样式 HTML==，并自动处理中英文间距（例如MoonBit2026黑客松）。
 
-### 代码高亮效果演示
+> [!TIP]
+> 支持标准行内链接、引用式链接 [MoonBit 官网][mb] 以及自动链接 <https://mooncakes.io>，重复引用 [官网][mb] 会自动合并为同一个文末编号！
+
+### v0.2 核心特性一览
+
+- **多级嵌套列表**
+  - 支持无序与有序嵌套缩进
+  - 兼容 GitHub Callout 与任务清单
+- **个性化排版体验**
+  - 内置 6 套微信风格主题 + 顶部自由取色器
+  - 支持 YAML Frontmatter 卡片、\`[TOC]\` 目录与顶部阅读信息栏
+
+### 纯内联代码高亮演示
 
 \`\`\`moonbit
-// 用 MoonBit 编译微信内联样式 HTML
-pub fn render_demo(md : String) -> String {
-  let html = compile_with_theme(md, "classic")
-  html
+// 纯 MoonBit 编译微信公众号内联 HTML
+pub fn build_article(md : String) -> String {
+  let opts = { ..RenderOptions::default(), include_toc: true, auto_cjk_spacing: true }
+  compile_wechat(md, opts)
 }
 \`\`\`
 
-### 功能对比表
+### 功能对比
 
 | 能力 | 传统网页排版 | wxmd (MoonBit) |
 |:---|:---:|:---|
-| 内联样式输出 | 依赖浏览器 DOM 计算 | 纯 MoonBit 编译期直接生成 |
-| 外链脚注去重 | 部分支持 | 原生去重 + 编号引用 |
-| 发布前体检 | 无 | 内置 WX001–WX008 规则诊断 |
+| 样式内联方式 | 依赖浏览器 DOM 计算 | 纯 MoonBit 编译期直接生成 |
+| 语法高亮 | 依赖外部 CSS 类 | 纯内联 \`<span style>\` |
+| 发布前体检 | 无 | 内置 WX001–WX010 规则 |
 
-### 发布检查清单
+### 发布清单
 
 - [x] 所有样式均为内联 \`style\` 属性
 - [x] 已过滤危险协议并转义原始 HTML
-- [ ] 点击右上角「一键复制到公众号」粘贴验证
+- [ ] 点击右上角「一键复制到公众号」直接粘贴验证
 
----
+[mb]: https://www.moonbitlang.cn
+`;
 
-> 了解更多语言特性，欢迎访问 [MoonBit 官方网站](https://www.moonbitlang.cn)。
+    const LINT_DEMO_MD = `# 微信发布前体检测试样例
+
+下面刻意包含多条公众号踩坑写法，请看左下角实时诊断面板：
+
+##### WX004：标题层级过深（H5）
+
+<style>body { color: red; }</style>
+
+![](http://example.com/non-https-image.png)
+
+这里引用了一个不存在的链接 [点我][missing_ref] 以及一个空链接 [空地址]()。
+
+\`\`\`
+// WX002：未标注语言名 + WX001：单行超长代码在手机端容易出现横向滚动条，建议适当折行保持清晰阅读体验
+let very_long_line = "this line intentionally exceeds seventy-two characters for mobile preview testing"
+\`\`\`
 `;
 
     const editor = document.getElementById('editor');
     const preview = document.getElementById('preview');
+    const previewWrap = document.getElementById('previewWrap');
+    const sourceView = document.getElementById('sourceView');
     const statsBar = document.getElementById('statsBar');
     const lintPanel = document.getElementById('lintPanel');
     const themeGroup = document.getElementById('themeGroup');
+    const customColorInput = document.getElementById('customColor');
     const optFootnotes = document.getElementById('optFootnotes');
     const optMacHeader = document.getElementById('optMacHeader');
+    const optToc = document.getElementById('optToc');
+    const optMeta = document.getElementById('optMeta');
+    const optSpacing = document.getElementById('optSpacing');
     const optFontSize = document.getElementById('optFontSize');
     const toggleViewportBtn = document.getElementById('toggleViewport');
     const viewportLabel = document.getElementById('viewportLabel');
+    const tabPreview = document.getElementById('tabPreview');
+    const tabSource = document.getElementById('tabSource');
     const toastEl = document.getElementById('toast');
 
     let currentTheme = 'classic';
+    let customAccent = '';
     let isMobile = false;
     let lastHtml = '';
 
@@ -386,6 +498,8 @@ pub fn render_demo(md : String) -> String {
       btn.innerHTML = `<span class="dot" style="background:${t.accent}"></span>${t.name}`;
       btn.addEventListener('click', () => {
         currentTheme = t.id;
+        customAccent = '';
+        customColorInput.value = t.accent;
         document.querySelectorAll('.theme-btn').forEach((b) => b.classList.remove('active'));
         btn.classList.add('active');
         update();
@@ -393,16 +507,36 @@ pub fn render_demo(md : String) -> String {
       themeGroup.appendChild(btn);
     });
 
+    customColorInput.addEventListener('input', (e) => {
+      customAccent = e.target.value;
+      update();
+    });
+
+    document.getElementById('resetColor').addEventListener('click', () => {
+      customAccent = '';
+      const active = themes.find((t) => t.id === currentTheme) || themes[0];
+      customColorInput.value = active.accent;
+      update();
+      showToast('已恢复主题默认主色');
+    });
+
     function update() {
       const md = editor.value;
-      lastHtml = render_wechat_html(
+      try { localStorage.setItem(STORAGE_KEY, md); } catch {}
+
+      lastHtml = render_wechat_html_v2(
         md,
         currentTheme,
+        customAccent,
         optFootnotes.checked,
         optMacHeader.checked,
+        optToc.checked,
+        optMeta.checked,
+        optSpacing.checked,
         Number(optFontSize.value),
       );
       preview.innerHTML = lastHtml;
+      sourceView.textContent = lastHtml;
 
       const stats = JSON.parse(analyze_json(md));
       statsBar.innerHTML = `
@@ -415,7 +549,7 @@ pub fn render_demo(md : String) -> String {
 
       const diags = JSON.parse(lint_json(md));
       if (diags.length === 0) {
-        lintPanel.innerHTML = `<div class="lint-ok">✓ 微信发布体检通过：未发现兼容性问题</div>`;
+        lintPanel.innerHTML = `<div class="lint-ok">✓ 微信发布体检通过（WX001–WX010 全部无告警）</div>`;
       } else {
         lintPanel.innerHTML = diags
           .map(
@@ -429,11 +563,49 @@ pub fn render_demo(md : String) -> String {
       }
     }
 
+    tabPreview.addEventListener('click', () => {
+      tabPreview.classList.add('active');
+      tabSource.classList.remove('active');
+      previewWrap.style.display = 'flex';
+      sourceView.style.display = 'none';
+    });
+
+    tabSource.addEventListener('click', () => {
+      tabSource.classList.add('active');
+      tabPreview.classList.remove('active');
+      previewWrap.style.display = 'none';
+      sourceView.style.display = 'block';
+    });
+
     toggleViewportBtn.addEventListener('click', () => {
       isMobile = !isMobile;
       preview.classList.toggle('mobile', isMobile);
       toggleViewportBtn.textContent = isMobile ? '切换桌面视图' : '切换手机视图';
       viewportLabel.textContent = isMobile ? '手机视图 (390px)' : '桌面宽屏视图';
+    });
+
+    document.getElementById('loadSample').addEventListener('click', () => {
+      editor.value = SAMPLE_MD;
+      update();
+      showToast('已重置为 v0.2 功能演示示例');
+    });
+
+    document.getElementById('loadLintDemo').addEventListener('click', () => {
+      editor.value = LINT_DEMO_MD;
+      update();
+      showToast('已加载微信体检测试样例，请查看左下角诊断');
+    });
+
+    document.getElementById('downloadHtml').addEventListener('click', () => {
+      const full = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>wxmd export</title></head><body style="max-width:720px;margin:24px auto;padding:0 16px;">${lastHtml}</body></html>`;
+      const blob = new Blob([full], { type: 'text/html;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'wechat-article.html';
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('已导出 wechat-article.html');
     });
 
     document.getElementById('copyHtml').addEventListener('click', async () => {
@@ -456,9 +628,7 @@ pub fn render_demo(md : String) -> String {
           showToast('已复制富文本！可直接 Ctrl+V 粘贴到微信公众号后台');
           return;
         }
-      } catch {
-        // Fallback below
-      }
+      } catch {}
       const range = document.createRange();
       range.selectNodeContents(preview);
       const sel = window.getSelection();
@@ -469,11 +639,14 @@ pub fn render_demo(md : String) -> String {
       showToast('已复制富文本！可直接粘贴到微信公众号后台');
     });
 
-    editor.value = SAMPLE_MD;
-    editor.addEventListener('input', update);
-    optFootnotes.addEventListener('change', update);
-    optMacHeader.addEventListener('change', update);
-    optFontSize.addEventListener('change', update);
+    const saved = (() => {
+      try { return localStorage.getItem(STORAGE_KEY); } catch { return null; }
+    })();
+    editor.value = saved && saved.trim() ? saved : SAMPLE_MD;
+
+    [editor, optFootnotes, optMacHeader, optToc, optMeta, optSpacing, optFontSize].forEach(
+      (el) => el.addEventListener(el === editor ? 'input' : 'change', update),
+    );
     update();
   </script>
 </body>
