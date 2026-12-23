@@ -1,14 +1,27 @@
 ///|
-/// CLI demo: compile a sample Markdown article into WeChat inline-CSS HTML
-/// and print article statistics + WeChat pre-publish diagnostics.
+/// CLI demo: compile a rich v0.2 Markdown sample into WeChat inline-CSS HTML
+/// and display theme inventory, article statistics, and WeChat diagnostics.
 fn main {
   let sample =
-    #|# 用 MoonBit 打造微信公众号排版编译器
+    #|---
+    #|title: 用 MoonBit 打造微信公众号排版编译器
+    #|author: Allmlhy
+    #|date: 2026-12-23
+    #|summary: 纯 MoonBit 实现零依赖微信内联样式 HTML 编译器与发布体检工具。
+    #|---
     #|
-    #|微信公众号后台会过滤 `<style>` 标签与外部链接。**wxmd** 用纯 MoonBit 将 Markdown 编译为 100% 内联样式 HTML。
+    #|[TOC]
+    #|
+    #|## 核心特性
+    #|
+    #|微信公众号会过滤 `<style>` 标签。**wxmd v0.2** 支持 ==重点高亮==、多级嵌套列表与自动间距（例如MoonBit2026）。
     #|
     #|> [!TIP]
-    #|> 推荐访问 [MoonBit 官网](https://www.moonbitlang.cn) 与 [mooncakes.io](https://mooncakes.io) 了解更多。
+    #|> 推荐访问 [MoonBit 官网][mb] 与 <https://mooncakes.io>。
+    #|
+    #|- 多级列表支持
+    #|  - 自动识别嵌套缩进
+    #|  - 支持外链去重转文末脚注
     #|
     #|```moonbit
     #|pub fn greet(name : String) -> String {
@@ -16,27 +29,24 @@ fn main {
     #|}
     #|```
     #|
-    #|| 功能 | 状态 |
-    #||:---|:---:|
-    #|| 内联样式编译 | 已完成 |
-    #|| 外链自动转脚注 | 已完成 |
+    #|[mb]: https://www.moonbitlang.cn
 
-  let html = @wxmd.compile_with_theme(sample, "classic")
+  let opts : @wxmd.RenderOptions = {
+    ..@wxmd.RenderOptions::default(),
+    theme_id: "violet",
+    show_reading_meta: true,
+    auto_cjk_spacing: true,
+  }
+  let html = @wxmd.compile_wechat(sample, opts)
   let stats = @wxmd.analyze_article(sample)
   let diags = @wxmd.lint_wechat(sample)
+  let themes = @wxmd.builtin_themes()
 
-  println("=== wxmd CLI Demo ===")
+  println("=== wxmd v0.2 CLI Demo ===")
+  println("Built-in themes: \{themes.length()}")
   println(
     "Stats: total_words=\{stats.total_words}, read_minutes=\{stats.read_minutes}, headings=\{stats.headings}, code_blocks=\{stats.code_blocks}, links=\{stats.links}",
   )
   println("Diagnostics count: \{diags.length()}")
   println("Compiled HTML length: \{html.length()} chars")
-  println("--- HTML Preview (first 300 chars) ---")
-  let chars = html.to_array()
-  let preview = StringBuilder()
-  let limit = if chars.length() < 300 { chars.length() } else { 300 }
-  for i in 0..<limit {
-    preview.write_char(chars[i])
-  }
-  println(preview.to_string())
 }
