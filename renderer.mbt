@@ -6,10 +6,17 @@ priv struct FootnoteEntry {
 }
 
 ///|
+priv struct TocEntry {
+  level : Int32
+  title : String
+}
+
+///|
 priv struct RenderContext {
   theme : Theme
   opts : RenderOptions
   footnotes : Array[FootnoteEntry]
+  toc_entries : Array[TocEntry]
 }
 
 ///|
@@ -32,6 +39,39 @@ fn is_external_url(url : String) -> Bool {
 }
 
 ///|
+fn is_cjk(c : Char) -> Bool {
+  let code = c.to_int()
+  (code >= 0x4E00 && code <= 0x9FFF) || (code >= 0x3400 && code <= 0x4DBF)
+}
+
+///|
+fn is_ascii_alnum(c : Char) -> Bool {
+  (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+}
+
+///|
+/// Insert a single space between adjacent CJK characters and ASCII alphanumerics.
+pub fn apply_cjk_spacing(s : String) -> String {
+  let chars = s.to_array()
+  if chars.length() < 2 {
+    return s
+  }
+  let buf = StringBuilder()
+  for i in 0..<chars.length() {
+    let cur = chars[i]
+    buf.write_char(cur)
+    if i + 1 < chars.length() {
+      let next = chars[i + 1]
+      if (is_cjk(cur) && is_ascii_alnum(next)) ||
+        (is_ascii_alnum(cur) && is_cjk(next)) {
+        buf.write_char(' ')
+      }
+    }
+  }
+  buf.to_string()
+}
+
+///|
 fn register_footnote(
   ctx : RenderContext,
   label : String,
@@ -48,6 +88,147 @@ fn register_footnote(
 }
 
 ///|
+fn plain_text_of_inlines(inlines : Array[Inline]) -> String {
+  let buf = StringBuilder()
+  for node in inlines {
+    match node {
+      Text(s) | Code(s) => buf.write_string(s)
+      Bold(cs) | Italic(cs) | Strike(cs) | Highlight(cs) =>
+        buf.write_string(plain_text_of_inlines(cs))
+      Link(label, _) => buf.write_string(label)
+      Image(alt, _) => buf.write_string(alt)
+      HardBreak => buf.write_char(' ')
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn collect_toc(blocks : Array[Block], out : Array[TocEntry]) -> Unit {
+  for b in blocks {
+    match b {
+      Heading(level, inlines) =>
+        if level >= 1 && level <= 3 {
+          out.push({ level, title: trim_str(plain_text_of_inlines(inlines)), })
+        }
+      _ => ()
+    }
+  }
+}
+
+///|
+fn render_toc_box(ctx : RenderContext, buf : StringBuilder) -> Unit {
+  if ctx.toc_entries.length() == 0 {
+    return
+  }
+  let t = ctx.theme
+  buf.write_string(
+    "<section style=\"margin:0 0 20px;padding:14px 16px;background:",
+  )
+  buf.write_string(t.quote_bg)
+  buf.write_string(";border:1px solid ")
+  buf.write_string(t.border_color)
+  buf.write_string(";border-radius:8px;\">")
+  buf.write_string(
+    "<p style=\"margin:0 0 8px;font-size:13px;font-weight:700;color:",
+  )
+  buf.write_string(t.accent)
+  buf.write_string(";letter-spacing:0.04em;\">文章目录</p>")
+  for entry in ctx.toc_entries {
+    let indent = (entry.level - 1) * 14
+    let weight = if entry.level == 1 { "700" } else { "500" }
+    buf.write_string("<p style=\"margin:3px 0;padding-left:")
+    buf.write_string(indent.to_string())
+    buf.write_string("px;font-size:13px;line-height:1.6;font-weight:")
+    buf.write_string(weight)
+    buf.write_string(";color:")
+    buf.write_string(t.text_color)
+    buf.write_string(";\"><span style=\"color:")
+    buf.write_string(t.accent)
+    buf.write_string(";margin-right:6px;\">&#8226;</span>")
+    buf.write_string(escape_html(entry.title))
+    buf.write_string("</p>")
+  }
+  buf.write_string("</section>")
+}
+
+///|
+fn render_frontmatter_header(
+  theme : Theme,
+  fm : Frontmatter,
+  buf : StringBuilder,
+) -> Unit {
+  if fm.title == "" && fm.author == "" && fm.date == "" && fm.summary == "" {
+    return
+  }
+  buf.write_string(
+    "<section style=\"margin:0 0 20px;padding:16px 18px;background:",
+  )
+  buf.write_string(theme.accent_soft)
+  buf.write_string(";border-radius:10px;border-left:4px solid ")
+  buf.write_string(theme.accent)
+  buf.write_string(";\">")
+  if fm.title != "" {
+    buf.write_string(
+      "<p style=\"margin:0 0 6px;font-size:20px;font-weight:700;color:",
+    )
+    buf.write_string(theme.heading_color)
+    buf.write_string(";line-height:1.4;\">")
+    buf.write_string(escape_html(fm.title))
+    buf.write_string("</p>")
+  }
+  if fm.author != "" || fm.date != "" {
+    buf.write_string("<p style=\"margin:0 0 6px;font-size:12px;color:")
+    buf.write_string(theme.muted_color)
+    buf.write_string(";\">")
+    if fm.author != "" {
+      buf.write_string("作者：")
+      buf.write_string(escape_html(fm.author))
+    }
+    if fm.author != "" && fm.date != "" {
+      buf.write_string(" &middot; ")
+    }
+    if fm.date != "" {
+      buf.write_string(escape_html(fm.date))
+    }
+    buf.write_string("</p>")
+  }
+  if fm.summary != "" {
+    buf.write_string(
+      "<p style=\"margin:4px 0 0;font-size:13px;line-height:1.65;color:",
+    )
+    buf.write_string(theme.text_color)
+    buf.write_string(";\">")
+    buf.write_string(escape_html(fm.summary))
+    buf.write_string("</p>")
+  }
+  buf.write_string("</section>")
+}
+
+///|
+fn render_reading_meta_bar(
+  theme : Theme,
+  stats : ArticleStats,
+  buf : StringBuilder,
+) -> Unit {
+  buf.write_string(
+    "<section style=\"margin:0 0 18px;padding:8px 12px;background:",
+  )
+  buf.write_string(theme.quote_bg)
+  buf.write_string(";border-radius:6px;font-size:12px;color:")
+  buf.write_string(theme.muted_color)
+  buf.write_string(";\">全文约 <strong style=\"color:")
+  buf.write_string(theme.heading_color)
+  buf.write_string(";\">")
+  buf.write_string(stats.total_words.to_string())
+  buf.write_string("</strong> 字 &middot; 预计阅读 <strong style=\"color:")
+  buf.write_string(theme.accent)
+  buf.write_string(";\">")
+  buf.write_string(stats.read_minutes.to_string())
+  buf.write_string("</strong> 分钟</section>")
+}
+
+///|
 fn render_inlines(
   ctx : RenderContext,
   inlines : Array[Inline],
@@ -56,7 +237,14 @@ fn render_inlines(
   let t = ctx.theme
   for node in inlines {
     match node {
-      Text(s) => buf.write_string(escape_html(s))
+      Text(s) => {
+        let content = if ctx.opts.auto_cjk_spacing {
+          apply_cjk_spacing(s)
+        } else {
+          s
+        }
+        buf.write_string(escape_html(content))
+      }
       Bold(children) => {
         buf.write_string("<strong style=\"font-weight:700;color:")
         buf.write_string(t.heading_color)
@@ -77,6 +265,15 @@ fn render_inlines(
         buf.write_string(";\">")
         render_inlines(ctx, children, buf)
         buf.write_string("</del>")
+      }
+      Highlight(children) => {
+        buf.write_string("<mark style=\"background:")
+        buf.write_string(t.highlight_bg)
+        buf.write_string(";color:")
+        buf.write_string(t.highlight_text)
+        buf.write_string(";padding:1px 5px;border-radius:3px;\">")
+        render_inlines(ctx, children, buf)
+        buf.write_string("</mark>")
       }
       Code(s) => {
         buf.write_string("<code style=\"font-family:")
@@ -304,7 +501,9 @@ fn render_blocks(
         buf.write_string("</section>")
       }
       BulletList(items) => {
-        buf.write_string("<ul style=\"margin:0 0 14px;padding-left:22px;color:")
+        buf.write_string(
+          "<ul style=\"margin:4px 0 12px;padding-left:22px;color:",
+        )
         buf.write_string(t.text_color)
         buf.write_string(";\">")
         for item in items {
@@ -313,13 +512,18 @@ fn render_blocks(
           buf.write_string("px;line-height:")
           buf.write_string(lh)
           buf.write_string(";margin:4px 0;\">")
-          render_inlines(ctx, item, buf)
+          render_inlines(ctx, item.content, buf)
+          if item.children.length() > 0 {
+            render_blocks(ctx, item.children, buf)
+          }
           buf.write_string("</li>")
         }
         buf.write_string("</ul>")
       }
       OrderedList(items) => {
-        buf.write_string("<ol style=\"margin:0 0 14px;padding-left:22px;color:")
+        buf.write_string(
+          "<ol style=\"margin:4px 0 12px;padding-left:22px;color:",
+        )
         buf.write_string(t.text_color)
         buf.write_string(";\">")
         for item in items {
@@ -328,7 +532,10 @@ fn render_blocks(
           buf.write_string("px;line-height:")
           buf.write_string(lh)
           buf.write_string(";margin:4px 0;\">")
-          render_inlines(ctx, item, buf)
+          render_inlines(ctx, item.content, buf)
+          if item.children.length() > 0 {
+            render_blocks(ctx, item.children, buf)
+          }
           buf.write_string("</li>")
         }
         buf.write_string("</ol>")
@@ -406,6 +613,7 @@ fn render_blocks(
         }
         buf.write_string("</tbody></table></section>")
       }
+      Toc => render_toc_box(ctx, buf)
       Divider => {
         buf.write_string("<hr style=\"border:none;border-top:1px solid ")
         buf.write_string(t.border_color)
@@ -447,11 +655,24 @@ fn render_footnotes_section(ctx : RenderContext, buf : StringBuilder) -> Unit {
 }
 
 ///|
+fn has_explicit_toc(blocks : Array[Block]) -> Bool {
+  for b in blocks {
+    if b is Toc {
+      return true
+    }
+  }
+  false
+}
+
+///|
 /// Compile Markdown into WeChat-ready inline-CSS HTML with full options.
 pub fn compile_wechat(markdown : String, opts : RenderOptions) -> String {
-  let theme = get_theme(opts.theme_id)
-  let blocks = parse_markdown(markdown)
-  let ctx : RenderContext = { theme, opts, footnotes: [], }
+  let doc = parse_document(markdown)
+  let base_theme = get_theme(opts.theme_id)
+  let theme = apply_custom_accent(base_theme, opts.custom_accent)
+  let toc_entries : Array[TocEntry] = []
+  collect_toc(doc.blocks, toc_entries)
+  let ctx : RenderContext = { theme, opts, footnotes: [], toc_entries, }
   let buf = StringBuilder()
 
   buf.write_string("<section style=\"font-family:")
@@ -459,7 +680,18 @@ pub fn compile_wechat(markdown : String, opts : RenderOptions) -> String {
   buf.write_string(";color:")
   buf.write_string(theme.text_color)
   buf.write_string(";padding:4px 2px;\">")
-  render_blocks(ctx, blocks, buf)
+
+  if doc.frontmatter is Some(fm) {
+    render_frontmatter_header(theme, fm, buf)
+  }
+  if opts.show_reading_meta {
+    render_reading_meta_bar(theme, analyze_article(markdown), buf)
+  }
+  if opts.include_toc && !has_explicit_toc(doc.blocks) {
+    render_toc_box(ctx, buf)
+  }
+
+  render_blocks(ctx, doc.blocks, buf)
   render_footnotes_section(ctx, buf)
   buf.write_string("</section>")
   buf.to_string()
@@ -473,12 +705,6 @@ pub fn compile_with_theme(markdown : String, theme_id : String) -> String {
 }
 
 ///|
-fn is_cjk(c : Char) -> Bool {
-  let code = c.to_int()
-  (code >= 0x4E00 && code <= 0x9FFF) || (code >= 0x3400 && code <= 0x4DBF)
-}
-
-///|
 fn count_inlines_stats(
   inlines : Array[Inline],
   links : Ref[Int32],
@@ -486,7 +712,7 @@ fn count_inlines_stats(
 ) -> Unit {
   for node in inlines {
     match node {
-      Bold(cs) | Italic(cs) | Strike(cs) =>
+      Bold(cs) | Italic(cs) | Strike(cs) | Highlight(cs) =>
         count_inlines_stats(cs, links, images)
       Link(_, _) => links.val = links.val + 1
       Image(_, _) => images.val = images.val + 1
@@ -515,7 +741,16 @@ fn count_blocks_stats(
         count_blocks_stats(inner, headings, code_blocks, links, images)
       BulletList(items) | OrderedList(items) =>
         for item in items {
-          count_inlines_stats(item, links, images)
+          count_inlines_stats(item.content, links, images)
+          if item.children.length() > 0 {
+            count_blocks_stats(
+              item.children,
+              headings,
+              code_blocks,
+              links,
+              images,
+            )
+          }
         }
       TaskList(items) =>
         for item in items {
@@ -531,7 +766,7 @@ fn count_blocks_stats(
           }
         }
       }
-      Divider => ()
+      Toc | Divider => ()
     }
   }
 }
@@ -560,12 +795,12 @@ pub fn analyze_article(markdown : String) -> ArticleStats {
 
   let total = cjk + eng
   let minutes = if total == 0 { 0 } else { (total + 299) / 300 }
-  let blocks = parse_markdown(markdown)
+  let doc = parse_document(markdown)
   let headings = Ref(0)
   let code_blocks = Ref(0)
   let links = Ref(0)
   let images = Ref(0)
-  count_blocks_stats(blocks, headings, code_blocks, links, images)
+  count_blocks_stats(doc.blocks, headings, code_blocks, links, images)
 
   {
     cjk_chars: cjk,
@@ -597,15 +832,17 @@ fn strip_inline_code(line : String) -> String {
 }
 
 ///|
-/// Run WeChat Official Account compatibility diagnostics on raw Markdown.
+/// Run WeChat Official Account compatibility diagnostics (WX001–WX010) on raw Markdown.
 pub fn lint_wechat(markdown : String) -> Array[Diagnostic] {
   let lines = split_lines(markdown)
+  let (_, body_start) = parse_frontmatter(lines)
   let diags : Array[Diagnostic] = []
   let mut in_fence = false
   let mut fence_marker = '`'
   let mut fence_count = 3
+  let mut subheading_count = 0
 
-  for idx in 0..<lines.length() {
+  for idx in body_start..<lines.length() {
     let line_no = idx + 1
     let line = lines[idx]
     let trimmed = trim_start_spaces(line)
@@ -651,13 +888,18 @@ pub fn lint_wechat(markdown : String) -> Array[Diagnostic] {
       })
     }
 
-    if parse_heading_line(trimmed) is Some((level, _)) && level >= 5 {
-      diags.push({
-        level: "warning",
-        code: "WX004",
-        line: line_no,
-        message: "使用了 H5/H6 过深层级标题，手机端不易区分层级，建议控制在 H1–H3",
-      })
+    if parse_heading_line(trimmed) is Some((level, _)) {
+      if level == 2 || level == 3 {
+        subheading_count = subheading_count + 1
+      }
+      if level >= 5 {
+        diags.push({
+          level: "warning",
+          code: "WX004",
+          line: line_no,
+          message: "使用了 H5/H6 过深层级标题，手机端不易区分层级，建议控制在 H1–H3",
+        })
+      }
     }
 
     let inlines = parse_inlines(trimmed)
@@ -700,6 +942,26 @@ pub fn lint_wechat(markdown : String) -> Array[Diagnostic] {
         _ => ()
       }
     }
+  }
+
+  let doc = parse_document(markdown)
+  for missing in doc.missing_refs {
+    diags.push({
+      level: "error",
+      code: "WX010",
+      line: missing.0,
+      message: "未找到引用式链接定义 [" + missing.1 + "]",
+    })
+  }
+
+  let stats = analyze_article(markdown)
+  if stats.total_words >= 600 && subheading_count == 0 {
+    diags.push({
+      level: "info",
+      code: "WX009",
+      line: 1,
+      message: "全文超过 600 字且缺少二级/三级标题，建议分段加小标题提升手机阅读体验",
+    })
   }
 
   diags

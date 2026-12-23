@@ -17,13 +17,32 @@ fn json_escape(s : String) -> String {
 }
 
 ///|
-/// JS export: compile Markdown into WeChat-compatible inline-CSS HTML.
+/// JS export (v0.1 compatible): compile Markdown into WeChat-compatible inline-CSS HTML.
 #export_name("render_wechat_html")
 pub fn render_wechat_html(
   markdown : String,
   theme_id : String,
   footnotes : Bool,
   mac_header : Bool,
+  font_size : Int32,
+) -> String {
+  render_wechat_html_v2(
+    markdown, theme_id, "", footnotes, mac_header, false, false, false, font_size,
+  )
+}
+
+///|
+/// JS export (v0.2): full-featured WeChat inline-CSS compiler with custom accent, TOC, meta bar, and CJK spacing.
+#export_name("render_wechat_html_v2")
+pub fn render_wechat_html_v2(
+  markdown : String,
+  theme_id : String,
+  custom_accent : String,
+  footnotes : Bool,
+  mac_header : Bool,
+  include_toc : Bool,
+  show_reading_meta : Bool,
+  auto_cjk_spacing : Bool,
   font_size : Int32,
 ) -> String {
   let clamped_size = if font_size < 13 {
@@ -35,8 +54,12 @@ pub fn render_wechat_html(
   }
   compile_wechat(markdown, {
     theme_id,
+    custom_accent,
     convert_links_to_footnotes: footnotes,
     show_mac_code_header: mac_header,
+    include_toc,
+    show_reading_meta,
+    auto_cjk_spacing,
     font_size: clamped_size,
     line_height: "1.8",
   })

@@ -29,6 +29,22 @@ fn trim_str(s : String) -> String {
 }
 
 ///|
+fn count_indent(s : String) -> Int32 {
+  let chars = s.to_array()
+  let mut spaces = 0
+  for c in chars {
+    if c == ' ' {
+      spaces = spaces + 1
+    } else if c == '\t' {
+      spaces = spaces + 2
+    } else {
+      break
+    }
+  }
+  spaces
+}
+
+///|
 fn trim_start_spaces(s : String) -> String {
   let chars = s.to_array()
   let mut start = 0
@@ -36,6 +52,34 @@ fn trim_start_spaces(s : String) -> String {
     start = start + 1
   }
   chars_slice(chars, start, chars.length())
+}
+
+///|
+fn to_lower_ascii(s : String) -> String {
+  let buf = StringBuilder()
+  for c in s.to_array() {
+    if c >= 'A' && c <= 'Z' {
+      buf.write_char((c.to_int() + 32).unsafe_to_char())
+    } else {
+      buf.write_char(c)
+    }
+  }
+  buf.to_string()
+}
+
+///|
+fn strip_quotes(s : String) -> String {
+  let t = trim_str(s)
+  let chars = t.to_array()
+  if chars.length() >= 2 &&
+    (
+      (chars[0] == '"' && chars[chars.length() - 1] == '"') ||
+      (chars[0] == '\'' && chars[chars.length() - 1] == '\'')
+    ) {
+    chars_slice(chars, 1, chars.length() - 1)
+  } else {
+    t
+  }
 }
 
 ///|
@@ -88,6 +132,12 @@ fn is_divider_line(trimmed : String) -> Bool {
     }
   }
   count >= 3
+}
+
+///|
+fn is_toc_marker(trimmed : String) -> Bool {
+  let t = to_lower_ascii(trim_str(trimmed))
+  t == "[toc]" || t == "[[toc]]"
 }
 
 ///|
@@ -310,6 +360,112 @@ fn parse_callout_marker(first_line : String) -> CalloutKind? {
 }
 
 ///|
+/// Parse a Markdown link reference definition line: `[id]: https://example.com`
+fn parse_ref_def_line(trimmed : String) -> (String, String)? {
+  let chars = trimmed.to_array()
+  if chars.length() < 5 || chars[0] != '[' {
+    return None
+  }
+  let mut close = 1
+  while close < chars.length() && chars[close] != ']' {
+    if chars[close] == '[' {
+      return None
+    }
+    close = close + 1
+  }
+  if close <= 1 || close + 1 >= chars.length() || chars[close + 1] != ':' {
+    return None
+  }
+  let id = to_lower_ascii(trim_str(chars_slice(chars, 1, close)))
+  let url = trim_str(chars_slice(chars, close + 2, chars.length()))
+  if id == "" || url == "" {
+    return None
+  }
+  Some((id, url))
+}
+
+///|
+fn lookup_ref(refs : Array[(String, String)], key : String) -> String? {
+  let norm = to_lower_ascii(trim_str(key))
+  for entry in refs {
+    if entry.0 == norm {
+      return Some(entry.1)
+    }
+  }
+  None
+}
+
+///|
+/// Parse optional YAML frontmatter (`--- ... ---`) at the very start of lines.
+fn parse_frontmatter(lines : Array[String]) -> (Frontmatter?, Int32) {
+  if lines.length() < 3 || trim_str(lines[0]) != "---" {
+    return (None, 0)
+  }
+  let mut end_idx = -1
+  for i in 1..<lines.length() {
+    let t = trim_str(lines[i])
+    if t == "---" || t == "..." {
+      end_idx = i
+      break
+    }
+  }
+  if end_idx < 0 {
+    return (None, 0)
+  }
+
+  let mut title = ""
+  let mut author = ""
+  let mut date = ""
+  let mut theme = ""
+  let mut summary = ""
+  let mut has_any = false
+
+  for i in 1..<end_idx {
+    let line = trim_str(lines[i])
+    let chars = line.to_array()
+    let mut colon = -1
+    for j in 0..<chars.length() {
+      if chars[j] == ':' {
+        colon = j
+        break
+      }
+    }
+    if colon > 0 {
+      let key = to_lower_ascii(trim_str(chars_slice(chars, 0, colon)))
+      let val = strip_quotes(chars_slice(chars, colon + 1, chars.length()))
+      match key {
+        "title" => {
+          title = val
+          has_any = true
+        }
+        "author" => {
+          author = val
+          has_any = true
+        }
+        "date" => {
+          date = val
+          has_any = true
+        }
+        "theme" => {
+          theme = val
+          has_any = true
+        }
+        "summary" | "description" => {
+          summary = val
+          has_any = true
+        }
+        _ => ()
+      }
+    }
+  }
+
+  if !has_any {
+    return (None, 0)
+  }
+  (Some({ title, author, date, theme, summary, }), end_idx + 1)
+}
+
+///|
 fn is_block_start(lines : Array[String], idx : Int32) -> Bool {
   let trimmed = trim_start_spaces(lines[idx])
   if trimmed == "" {
@@ -321,7 +477,7 @@ fn is_block_start(lines : Array[String], idx : Int32) -> Bool {
   if parse_fence_open(trimmed) is Some(_) {
     return true
   }
-  if is_divider_line(trimmed) {
+  if is_divider_line(trimmed) || is_toc_marker(trimmed) {
     return true
   }
   if is_blockquote_line(trimmed) {
@@ -345,8 +501,12 @@ fn is_block_start(lines : Array[String], idx : Int32) -> Bool {
 }
 
 ///|
-/// Parse inline Markdown elements (bold, italic, strike, code, links, images).
-pub fn parse_inlines(text : String) -> Array[Inline] {
+fn parse_inlines_with_refs(
+  text : String,
+  refs : Array[(String, String)],
+  line_no : Int32,
+  missing_refs : Array[(Int32, String)],
+) -> Array[Inline] {
   let chars = text.to_array()
   let len = chars.length()
   let out : Array[Inline] = []
@@ -393,6 +553,24 @@ pub fn parse_inlines(text : String) -> Array[Inline] {
       }
     }
 
+    // Autolink: <https://...> or <http://...>
+    if c == '<' {
+      let mut j = i + 1
+      while j < len && chars[j] != '>' && !is_ws(chars[j]) {
+        j = j + 1
+      }
+      if j < len && chars[j] == '>' {
+        let candidate = chars_slice(chars, i + 1, j)
+        let lower = to_lower_ascii(candidate)
+        if lower.has_prefix("https://") || lower.has_prefix("http://") {
+          flush_text()
+          out.push(Link(candidate, candidate))
+          i = j + 1
+          continue
+        }
+      }
+    }
+
     // Image: ![alt](url)
     if c == '!' && i + 1 < len && chars[i + 1] == '[' {
       let mut close_bracket = i + 2
@@ -415,7 +593,7 @@ pub fn parse_inlines(text : String) -> Array[Inline] {
       }
     }
 
-    // Link: [label](url)
+    // Inline link [label](url) OR Reference link [label][ref]
     if c == '[' {
       let mut close_bracket = i + 1
       while close_bracket < len && chars[close_bracket] != ']' {
@@ -434,6 +612,41 @@ pub fn parse_inlines(text : String) -> Array[Inline] {
           i = close_paren + 1
           continue
         }
+      } else if close_bracket + 1 < len && chars[close_bracket + 1] == '[' {
+        let mut close_ref = close_bracket + 2
+        while close_ref < len && chars[close_ref] != ']' {
+          close_ref = close_ref + 1
+        }
+        if close_ref < len {
+          let label = chars_slice(chars, i + 1, close_bracket)
+          let raw_ref = chars_slice(chars, close_bracket + 2, close_ref)
+          let ref_key = if trim_str(raw_ref) == "" { label } else { raw_ref }
+          if lookup_ref(refs, ref_key) is Some(url) {
+            flush_text()
+            out.push(Link(label, url))
+            i = close_ref + 1
+            continue
+          } else {
+            missing_refs.push((line_no, ref_key))
+          }
+        }
+      }
+    }
+
+    // Highlight: ==...==
+    if c == '=' && i + 1 < len && chars[i + 1] == '=' {
+      let mut j = i + 2
+      while j + 1 < len && !(chars[j] == '=' && chars[j + 1] == '=') {
+        j = j + 1
+      }
+      if j + 1 < len && j > i + 2 {
+        flush_text()
+        let inner = chars_slice(chars, i + 2, j)
+        out.push(
+          Highlight(parse_inlines_with_refs(inner, refs, line_no, missing_refs)),
+        )
+        i = j + 2
+        continue
       }
     }
 
@@ -446,7 +659,9 @@ pub fn parse_inlines(text : String) -> Array[Inline] {
       if j + 1 < len && j > i + 2 {
         flush_text()
         let inner = chars_slice(chars, i + 2, j)
-        out.push(Bold(parse_inlines(inner)))
+        out.push(
+          Bold(parse_inlines_with_refs(inner, refs, line_no, missing_refs)),
+        )
         i = j + 2
         continue
       }
@@ -461,7 +676,9 @@ pub fn parse_inlines(text : String) -> Array[Inline] {
       if j + 1 < len && j > i + 2 {
         flush_text()
         let inner = chars_slice(chars, i + 2, j)
-        out.push(Strike(parse_inlines(inner)))
+        out.push(
+          Strike(parse_inlines_with_refs(inner, refs, line_no, missing_refs)),
+        )
         i = j + 2
         continue
       }
@@ -476,7 +693,9 @@ pub fn parse_inlines(text : String) -> Array[Inline] {
       if j < len && j > i + 1 {
         flush_text()
         let inner = chars_slice(chars, i + 1, j)
-        out.push(Italic(parse_inlines(inner)))
+        out.push(
+          Italic(parse_inlines_with_refs(inner, refs, line_no, missing_refs)),
+        )
         i = j + 1
         continue
       }
@@ -491,16 +710,25 @@ pub fn parse_inlines(text : String) -> Array[Inline] {
 }
 
 ///|
-/// Parse a Markdown document into structured block AST nodes.
-pub fn parse_markdown(input : String) -> Array[Block] {
-  let lines = split_lines(input)
+/// Parse inline Markdown elements (bold, italic, strike, highlight, code, links, images, autolinks).
+pub fn parse_inlines(text : String) -> Array[Inline] {
+  parse_inlines_with_refs(text, [], 1, [])
+}
+
+///|
+fn parse_blocks_from_lines(
+  lines : Array[String],
+  line_numbers : Array[Int32],
+  refs : Array[(String, String)],
+  missing_refs : Array[(Int32, String)],
+) -> Array[Block] {
   let blocks : Array[Block] = []
   let mut i = 0
 
   while i < lines.length() {
     let trimmed = trim_start_spaces(lines[i])
+    let cur_line_no = line_numbers[i]
 
-    // Skip blank lines
     if trimmed == "" {
       i = i + 1
       continue
@@ -528,9 +756,21 @@ pub fn parse_markdown(input : String) -> Array[Block] {
       continue
     }
 
+    // Explicit [TOC] block
+    if is_toc_marker(trimmed) {
+      blocks.push(Toc)
+      i = i + 1
+      continue
+    }
+
     // Heading
     if parse_heading_line(trimmed) is Some((level, content)) {
-      blocks.push(Heading(level, parse_inlines(content)))
+      blocks.push(
+        Heading(
+          level,
+          parse_inlines_with_refs(content, refs, cur_line_no, missing_refs),
+        ),
+      )
       i = i + 1
       continue
     }
@@ -548,7 +788,9 @@ pub fn parse_markdown(input : String) -> Array[Block] {
         let header_cells = split_table_cells(trimmed)
         let headers : Array[Array[Inline]] = []
         for cell in header_cells {
-          headers.push(parse_inlines(cell))
+          headers.push(
+            parse_inlines_with_refs(cell, refs, cur_line_no, missing_refs),
+          )
         }
         let rows : Array[Array[Array[Inline]]] = []
         i = i + 2
@@ -560,7 +802,9 @@ pub fn parse_markdown(input : String) -> Array[Block] {
           let raw_cells = split_table_cells(row_line)
           let parsed_row : Array[Array[Inline]] = []
           for cell in raw_cells {
-            parsed_row.push(parse_inlines(cell))
+            parsed_row.push(
+              parse_inlines_with_refs(cell, refs, line_numbers[i], missing_refs),
+            )
           }
           rows.push(parsed_row)
           i = i + 1
@@ -573,32 +817,35 @@ pub fn parse_markdown(input : String) -> Array[Block] {
     // Blockquote & GitHub Callout
     if is_blockquote_line(trimmed) {
       let inner_lines : Array[String] = []
+      let inner_nums : Array[Int32] = []
       while i < lines.length() &&
             is_blockquote_line(trim_start_spaces(lines[i])) {
         inner_lines.push(strip_blockquote_prefix(trim_start_spaces(lines[i])))
+        inner_nums.push(line_numbers[i])
         i = i + 1
       }
       if inner_lines.length() > 0 {
         if parse_callout_marker(inner_lines[0]) is Some(kind) {
-          let body_buf = StringBuilder()
+          let body_lines : Array[String] = []
+          let body_nums : Array[Int32] = []
           for idx in 1..<inner_lines.length() {
-            if idx > 1 {
-              body_buf.write_char('\n')
-            }
-            body_buf.write_string(inner_lines[idx])
+            body_lines.push(inner_lines[idx])
+            body_nums.push(inner_nums[idx])
           }
-          blocks.push(Callout(kind, parse_markdown(body_buf.to_string())))
+          blocks.push(
+            Callout(
+              kind,
+              parse_blocks_from_lines(body_lines, body_nums, refs, missing_refs),
+            ),
+          )
           continue
         }
       }
-      let joined = StringBuilder()
-      for idx in 0..<inner_lines.length() {
-        if idx > 0 {
-          joined.write_char('\n')
-        }
-        joined.write_string(inner_lines[idx])
-      }
-      blocks.push(Blockquote(parse_markdown(joined.to_string())))
+      blocks.push(
+        Blockquote(
+          parse_blocks_from_lines(inner_lines, inner_nums, refs, missing_refs),
+        ),
+      )
       continue
     }
 
@@ -608,7 +855,15 @@ pub fn parse_markdown(input : String) -> Array[Block] {
       while i < lines.length() {
         if parse_task_item_line(trim_start_spaces(lines[i]))
           is Some((checked, content)) {
-          items.push({ checked, content: parse_inlines(content), })
+          items.push({
+            checked,
+            content: parse_inlines_with_refs(
+              content,
+              refs,
+              line_numbers[i],
+              missing_refs,
+            ),
+          })
           i = i + 1
         } else {
           break
@@ -618,17 +873,52 @@ pub fn parse_markdown(input : String) -> Array[Block] {
       continue
     }
 
-    // Unordered bullet list
+    // Unordered bullet list (supports nested indented lists)
     if parse_bullet_line(trimmed) is Some(_) {
-      let items : Array[Array[Inline]] = []
+      let base_indent = count_indent(lines[i])
+      let items : Array[ListItem] = []
       while i < lines.length() {
+        let cur_indent = count_indent(lines[i])
         let cur = trim_start_spaces(lines[i])
-        if parse_task_item_line(cur) is Some(_) {
+        if cur == "" || cur_indent < base_indent {
           break
         }
-        if parse_bullet_line(cur) is Some(content) {
-          items.push(parse_inlines(content))
-          i = i + 1
+        if cur_indent == base_indent {
+          if parse_task_item_line(cur) is Some(_) {
+            break
+          }
+          if parse_bullet_line(cur) is Some(content) {
+            let item_line = line_numbers[i]
+            i = i + 1
+            let sub_lines : Array[String] = []
+            let sub_nums : Array[Int32] = []
+            while i < lines.length() {
+              let sub_trimmed = trim_start_spaces(lines[i])
+              if sub_trimmed == "" {
+                break
+              }
+              if count_indent(lines[i]) > base_indent {
+                sub_lines.push(lines[i])
+                sub_nums.push(line_numbers[i])
+                i = i + 1
+              } else {
+                break
+              }
+            }
+            let children = if sub_lines.length() > 0 {
+              parse_blocks_from_lines(sub_lines, sub_nums, refs, missing_refs)
+            } else {
+              []
+            }
+            items.push({
+              content: parse_inlines_with_refs(
+                content, refs, item_line, missing_refs,
+              ),
+              children,
+            })
+          } else {
+            break
+          }
         } else {
           break
         }
@@ -637,13 +927,49 @@ pub fn parse_markdown(input : String) -> Array[Block] {
       continue
     }
 
-    // Ordered list
+    // Ordered list (supports nested indented lists)
     if parse_ordered_line(trimmed) is Some(_) {
-      let items : Array[Array[Inline]] = []
+      let base_indent = count_indent(lines[i])
+      let items : Array[ListItem] = []
       while i < lines.length() {
-        if parse_ordered_line(trim_start_spaces(lines[i])) is Some(content) {
-          items.push(parse_inlines(content))
-          i = i + 1
+        let cur_indent = count_indent(lines[i])
+        let cur = trim_start_spaces(lines[i])
+        if cur == "" || cur_indent < base_indent {
+          break
+        }
+        if cur_indent == base_indent {
+          if parse_ordered_line(cur) is Some(content) {
+            let item_line = line_numbers[i]
+            i = i + 1
+            let sub_lines : Array[String] = []
+            let sub_nums : Array[Int32] = []
+            while i < lines.length() {
+              let sub_trimmed = trim_start_spaces(lines[i])
+              if sub_trimmed == "" {
+                break
+              }
+              if count_indent(lines[i]) > base_indent {
+                sub_lines.push(lines[i])
+                sub_nums.push(line_numbers[i])
+                i = i + 1
+              } else {
+                break
+              }
+            }
+            let children = if sub_lines.length() > 0 {
+              parse_blocks_from_lines(sub_lines, sub_nums, refs, missing_refs)
+            } else {
+              []
+            }
+            items.push({
+              content: parse_inlines_with_refs(
+                content, refs, item_line, missing_refs,
+              ),
+              children,
+            })
+          } else {
+            break
+          }
         } else {
           break
         }
@@ -652,9 +978,10 @@ pub fn parse_markdown(input : String) -> Array[Block] {
       continue
     }
 
-    // Paragraph: collect contiguous non-block lines
+    // Paragraph
     let para_buf = StringBuilder()
     let mut first_line = true
+    let start_line = cur_line_no
     while i < lines.length() {
       let cur = trim_start_spaces(lines[i])
       if cur == "" || (!first_line && is_block_start(lines, i)) {
@@ -667,8 +994,71 @@ pub fn parse_markdown(input : String) -> Array[Block] {
       first_line = false
       i = i + 1
     }
-    blocks.push(Paragraph(parse_inlines(para_buf.to_string())))
+    blocks.push(
+      Paragraph(
+        parse_inlines_with_refs(
+          para_buf.to_string(),
+          refs,
+          start_line,
+          missing_refs,
+        ),
+      ),
+    )
   }
 
   blocks
+}
+
+///|
+/// Parse a full Markdown document including optional YAML frontmatter and reference links.
+pub fn parse_document(input : String) -> Document {
+  let raw_lines = split_lines(input)
+  let (frontmatter, body_start) = parse_frontmatter(raw_lines)
+
+  // First pass (outside code fences): collect reference link definitions
+  let refs : Array[(String, String)] = []
+  let body_lines : Array[String] = []
+  let body_nums : Array[Int32] = []
+  let mut in_fence = false
+  let mut fence_marker = '`'
+  let mut fence_count = 3
+
+  for idx in body_start..<raw_lines.length() {
+    let line = raw_lines[idx]
+    let trimmed = trim_start_spaces(line)
+    if in_fence {
+      if is_fence_close(trimmed, fence_marker, fence_count) {
+        in_fence = false
+      }
+      body_lines.push(line)
+      body_nums.push(idx + 1)
+      continue
+    }
+    if parse_fence_open(trimmed) is Some((m, cnt, _)) {
+      in_fence = true
+      fence_marker = m
+      fence_count = cnt
+      body_lines.push(line)
+      body_nums.push(idx + 1)
+      continue
+    }
+    if parse_ref_def_line(trimmed) is Some((id, url)) {
+      refs.push((id, url))
+      continue
+    }
+    body_lines.push(line)
+    body_nums.push(idx + 1)
+  }
+
+  let missing_refs : Array[(Int32, String)] = []
+  let blocks = parse_blocks_from_lines(
+    body_lines, body_nums, refs, missing_refs,
+  )
+  { frontmatter, blocks, missing_refs, }
+}
+
+///|
+/// Parse Markdown into block AST nodes (convenience wrapper over `parse_document`).
+pub fn parse_markdown(input : String) -> Array[Block] {
+  parse_document(input).blocks
 }

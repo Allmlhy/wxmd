@@ -10,6 +10,10 @@ pub fn analyze_article(String) -> ArticleStats
 
 pub fn analyze_json(String) -> String
 
+pub fn apply_cjk_spacing(String) -> String
+
+pub fn apply_custom_accent(Theme, String) -> Theme
+
 pub fn builtin_themes() -> Array[Theme]
 
 pub fn compile_wechat(String, RenderOptions) -> String
@@ -20,17 +24,23 @@ pub fn get_theme(String) -> Theme
 
 pub fn highlight_code(String, String) -> String
 
+pub fn is_valid_hex_color(String) -> Bool
+
 pub fn lint_json(String) -> String
 
 pub fn lint_wechat(String) -> Array[Diagnostic]
 
 pub fn list_themes_json() -> String
 
+pub fn parse_document(String) -> Document
+
 pub fn parse_inlines(String) -> Array[Inline]
 
 pub fn parse_markdown(String) -> Array[Block]
 
 pub fn render_wechat_html(String, String, Bool, Bool, Int32) -> String
+
+pub fn render_wechat_html_v2(String, String, String, Bool, Bool, Bool, Bool, Bool, Int32) -> String
 
 // Errors
 
@@ -54,10 +64,11 @@ pub enum Block {
   CodeBlock(String, String)
   Blockquote(Array[Block])
   Callout(CalloutKind, Array[Block])
-  BulletList(Array[Array[Inline]])
-  OrderedList(Array[Array[Inline]])
+  BulletList(Array[ListItem])
+  OrderedList(Array[ListItem])
   TaskList(Array[TaskItem])
   Table(Array[Array[Inline]], Array[TableAlign], Array[Array[Array[Inline]]])
+  Toc
   Divider
 }
 
@@ -78,11 +89,28 @@ pub struct Diagnostic {
 }
 
 #derive(Eq, @debug.Debug)
+pub struct Document {
+  frontmatter : Frontmatter?
+  blocks : Array[Block]
+  missing_refs : Array[(Int32, String)]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Frontmatter {
+  title : String
+  author : String
+  date : String
+  theme : String
+  summary : String
+}
+
+#derive(Eq, @debug.Debug)
 pub enum Inline {
   Text(String)
   Bold(Array[Inline])
   Italic(Array[Inline])
   Strike(Array[Inline])
+  Highlight(Array[Inline])
   Code(String)
   Link(String, String)
   Image(String, String)
@@ -90,10 +118,20 @@ pub enum Inline {
 }
 
 #derive(Eq, @debug.Debug)
+pub struct ListItem {
+  content : Array[Inline]
+  children : Array[Block]
+}
+
+#derive(Eq, @debug.Debug)
 pub(all) struct RenderOptions {
   theme_id : String
+  custom_accent : String
   convert_links_to_footnotes : Bool
   show_mac_code_header : Bool
+  include_toc : Bool
+  show_reading_meta : Bool
+  auto_cjk_spacing : Bool
   font_size : Int32
   line_height : String
 }
@@ -129,6 +167,8 @@ pub struct Theme {
   inline_code_bg : String
   inline_code_text : String
   table_header_bg : String
+  highlight_bg : String
+  highlight_text : String
   font_family : String
   mono_font : String
 }

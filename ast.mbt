@@ -6,6 +6,7 @@ pub enum Inline {
   Bold(Array[Inline])
   Italic(Array[Inline])
   Strike(Array[Inline])
+  Highlight(Array[Inline])
   Code(String)
   Link(String, String)
   Image(String, String)
@@ -40,6 +41,34 @@ pub struct TaskItem {
 }
 
 ///|
+/// List item supporting nested sub-lists.
+#derive(Eq, Debug)
+pub struct ListItem {
+  content : Array[Inline]
+  children : Array[Block]
+}
+
+///|
+/// Optional YAML frontmatter metadata at the top of a Markdown file.
+#derive(Eq, Debug)
+pub struct Frontmatter {
+  title : String
+  author : String
+  date : String
+  theme : String
+  summary : String
+}
+
+///|
+/// Parsed document combining optional frontmatter, blocks, and unresolved refs.
+#derive(Eq, Debug)
+pub struct Document {
+  frontmatter : Frontmatter?
+  blocks : Array[Block]
+  missing_refs : Array[(Int32, String)]
+}
+
+///|
 /// Block-level Markdown AST nodes.
 #derive(Eq, Debug)
 pub enum Block {
@@ -48,10 +77,11 @@ pub enum Block {
   CodeBlock(String, String)
   Blockquote(Array[Block])
   Callout(CalloutKind, Array[Block])
-  BulletList(Array[Array[Inline]])
-  OrderedList(Array[Array[Inline]])
+  BulletList(Array[ListItem])
+  OrderedList(Array[ListItem])
   TaskList(Array[TaskItem])
   Table(Array[Array[Inline]], Array[TableAlign], Array[Array[Array[Inline]]])
+  Toc
   Divider
 }
 
