@@ -1,0 +1,138 @@
+// Generated file, DON'T EDIT IT
+package "Allmlhy/wxmd"
+
+import {
+  "moonbitlang/core/debug",
+}
+
+// Values
+pub fn analyze_article(String) -> ArticleStats
+
+pub fn analyze_json(String) -> String
+
+pub fn builtin_themes() -> Array[Theme]
+
+pub fn compile_wechat(String, RenderOptions) -> String
+
+pub fn compile_with_theme(String, String) -> String
+
+pub fn get_theme(String) -> Theme
+
+pub fn highlight_code(String, String) -> String
+
+pub fn lint_json(String) -> String
+
+pub fn lint_wechat(String) -> Array[Diagnostic]
+
+pub fn list_themes_json() -> String
+
+pub fn parse_inlines(String) -> Array[Inline]
+
+pub fn parse_markdown(String) -> Array[Block]
+
+pub fn render_wechat_html(String, String, Bool, Bool, Int32) -> String
+
+// Errors
+
+// Types and methods
+#derive(Eq, @debug.Debug)
+pub struct ArticleStats {
+  cjk_chars : Int32
+  english_words : Int32
+  total_words : Int32
+  read_minutes : Int32
+  headings : Int32
+  code_blocks : Int32
+  links : Int32
+  images : Int32
+}
+
+#derive(Eq, @debug.Debug)
+pub enum Block {
+  Heading(Int32, Array[Inline])
+  Paragraph(Array[Inline])
+  CodeBlock(String, String)
+  Blockquote(Array[Block])
+  Callout(CalloutKind, Array[Block])
+  BulletList(Array[Array[Inline]])
+  OrderedList(Array[Array[Inline]])
+  TaskList(Array[TaskItem])
+  Table(Array[Array[Inline]], Array[TableAlign], Array[Array[Array[Inline]]])
+  Divider
+}
+
+#derive(Eq, @debug.Debug)
+pub enum CalloutKind {
+  Note
+  Tip
+  Warning
+  Important
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Diagnostic {
+  level : String
+  code : String
+  line : Int32
+  message : String
+}
+
+#derive(Eq, @debug.Debug)
+pub enum Inline {
+  Text(String)
+  Bold(Array[Inline])
+  Italic(Array[Inline])
+  Strike(Array[Inline])
+  Code(String)
+  Link(String, String)
+  Image(String, String)
+  HardBreak
+}
+
+#derive(Eq, @debug.Debug)
+pub(all) struct RenderOptions {
+  theme_id : String
+  convert_links_to_footnotes : Bool
+  show_mac_code_header : Bool
+  font_size : Int32
+  line_height : String
+}
+pub fn RenderOptions::default() -> Self
+
+#derive(Eq, @debug.Debug)
+pub enum TableAlign {
+  Left
+  Center
+  Right
+}
+
+#derive(Eq, @debug.Debug)
+pub struct TaskItem {
+  checked : Bool
+  content : Array[Inline]
+}
+
+#derive(Eq, @debug.Debug)
+pub struct Theme {
+  id : String
+  name : String
+  description : String
+  accent : String
+  accent_soft : String
+  text_color : String
+  muted_color : String
+  heading_color : String
+  border_color : String
+  quote_bg : String
+  code_bg : String
+  code_text : String
+  inline_code_bg : String
+  inline_code_text : String
+  table_header_bg : String
+  font_family : String
+  mono_font : String
+}
+
+// Type aliases
+
+// Traits
