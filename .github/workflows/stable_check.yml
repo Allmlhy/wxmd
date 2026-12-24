@@ -44,3 +44,8 @@ jobs:
       - name: moon test --release
         run: |
           moon test --target all --release
+
+      - name: Test the CLI and browser examples
+        run: |
+          moon build --target js --release
+          node --test scripts/tools.test.mjs

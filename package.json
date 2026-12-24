@@ -1,0 +1,11 @@
+{
+  "name": "wxmd-tools",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "build": "moon build --target js --release",
+    "test": "npm run build && node --test scripts/tools.test.mjs",
+    "benchmark": "npm run build && node scripts/benchmark.mjs"
+  }
+}

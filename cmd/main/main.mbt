@@ -1,5 +1,5 @@
 ///|
-/// CLI demo: compile a rich v0.2 Markdown sample into WeChat inline-CSS HTML
+/// CLI demo: compile a rich v0.4 Markdown sample into WeChat inline-CSS HTML
 /// and display theme inventory, article statistics, and WeChat diagnostics.
 fn main {
   let sample =
@@ -14,7 +14,7 @@ fn main {
     #|
     #|## 核心特性
     #|
-    #|微信公众号会过滤 `<style>` 标签。**wxmd v0.2** 支持 ==重点高亮==、多级嵌套列表与自动间距（例如MoonBit2026）。
+    #|部分富文本编辑器可能过滤 `<style>` 标签。**wxmd v0.4** 支持 ==重点高亮==、多级嵌套列表与自动间距（例如MoonBit2026）。
     #|
     #|> [!TIP]
     #|> 推荐访问 [MoonBit 官网][mb] 与 <https://mooncakes.io>。
@@ -42,7 +42,7 @@ fn main {
   let diags = @wxmd.lint_wechat(sample)
   let themes = @wxmd.builtin_themes()
 
-  println("=== wxmd v0.2 CLI Demo ===")
+  println("=== wxmd v0.4 CLI Demo ===")
   println("Built-in themes: \{themes.length()}")
   println(
     "Stats: total_words=\{stats.total_words}, read_minutes=\{stats.read_minutes}, headings=\{stats.headings}, code_blocks=\{stats.code_blocks}, links=\{stats.links}",

@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>wxmd v0.3 · MoonBit 微信公众号 Markdown 排版编译器</title>
+  <title>wxmd v0.4 · MoonBit 微信公众号 Markdown 排版编译器</title>
   <style>
     :root {
       --bg: #f1f5f9;
@@ -52,7 +52,7 @@
       letter-spacing: 0.04em;
     }
     .brand h1 { font-size: 15px; font-weight: 700; }
-    .brand span { font-size: 12px; color: var(--muted); }
+    .brand div span { font-size: 12px; color: var(--muted); }
     .toolbar {
       display: flex;
       align-items: center;
@@ -184,6 +184,7 @@
       display: flex;
       flex-direction: column;
       min-height: 0;
+      min-width: 0;
       border-right: 1px solid var(--border);
     }
     .pane:last-child { border-right: none; }
@@ -207,6 +208,7 @@
     }
     .stats-bar strong { color: var(--text); }
     textarea {
+      min-height: 0;
       flex: 1;
       width: 100%;
       border: none;
@@ -272,6 +274,11 @@
       padding: 3px 0;
       align-items: baseline;
     }
+    button.lint-item {
+      width: 100%; cursor: pointer; text-align: left; border: 0;
+      background: transparent; font: inherit; color: inherit;
+    }
+    button.lint-item:hover { background: #f1f5f9; }
     .tag {
       font-size: 11px;
       font-weight: 700;
@@ -299,7 +306,11 @@
     }
     .toast.show { opacity: 1; transform: translateY(0); }
     @media (max-width: 900px) {
-      .workspace { grid-template-columns: 1fr; grid-template-rows: 1fr 1fr; }
+      body { overflow: auto; height: auto; }
+      .workspace { grid-template-columns: 1fr; grid-template-rows: 65vh 75vh; flex: none; }
+      .toolbar, .stats-bar { flex-wrap: wrap; }
+      .preview-wrap { padding: 8px; }
+      .preview-canvas { min-width: 0; overflow-wrap: anywhere; }
     }
   </style>
 </head>
@@ -307,18 +318,20 @@
   <header>
     <div class="header-row">
       <div class="brand">
-        <span class="brand-badge">wxmd v0.3</span>
+        <span class="brand-badge">wxmd v0.4</span>
         <div>
           <h1>微信公众号 Markdown 排版编译器</h1>
           <span>纯 MoonBit 核心引擎 · 6 套主题 + 自定义主色 · 自动草稿保存</span>
         </div>
       </div>
       <div class="toolbar">
+        <input id="mdFile" type="file" accept=".md,.markdown,text/markdown" hidden />
+        <button class="btn" id="openMd">打开 Markdown</button>
         <button class="btn" id="loadSample">重置示例</button>
         <button class="btn" id="loadLintDemo">体检测试样例</button>
         <button class="btn" id="downloadHtml">下载 .html</button>
         <button class="btn" id="copyHtml">复制 HTML</button>
-        <button class="btn btn-primary" id="copyWechat">一键复制到公众号</button>
+        <button class="btn btn-primary" id="copyWechat">复制富文本</button>
       </div>
     </div>
 
@@ -330,6 +343,9 @@
           <input type="color" id="customColor" value="#2563eb" />
           <button class="link-reset" id="resetColor">默认</button>
         </div>
+        <input id="themeFile" type="file" accept=".json,application/json" hidden />
+        <button class="btn" id="importTheme">导入主题</button>
+        <button class="btn" id="exportTheme">导出主题</button>
       </div>
 
       <div class="toolbar">
@@ -354,7 +370,7 @@
         <span>Markdown 原文（纯 MoonBit 实时编译）</span>
         <div class="stats-bar" id="statsBar"></div>
       </div>
-      <textarea id="editor" spellcheck="false"></textarea>
+      <textarea id="editor" aria-label="Markdown 原文" spellcheck="false"></textarea>
       <div class="lint-panel" id="lintPanel"></div>
     </section>
 
@@ -382,60 +398,43 @@
     import {
       render_wechat_html_v2,
       list_themes_json,
-      analyze_json,
-      lint_json,
+      inspect_article_json,
     } from '../_build/js/debug/build/wxmd.js';
 
     const STORAGE_KEY = 'wxmd_draft_v02';
 
     const SAMPLE_MD = `---
-title: 用 MoonBit 打造微信公众号 Markdown 排版编译器
+title: 把技术笔记整理成公众号文章
 author: Allmlhy
-date: 2026-12-23
-summary: 零依赖纯 MoonBit 实现 Markdown AST 解析、100% 内联样式编译、外链去重转脚注、词法高亮与微信发布前体检。
+summary: 同一网址出现三次，文末只保留一条参考链接。
 ---
 
-[TOC]
+## 从一个小函数开始
 
-## 为什么选择纯 MoonBit 实现？
-
-微信公众号编辑器会自动过滤 \`<style>\` 样式表，而且正文里的外链无法直接点击。**wxmd v0.2** 将 Markdown 实时编译为 ==100% 内联样式 HTML==，并自动处理中英文间距（例如MoonBit2026黑客松）。
-
-> [!TIP]
-> 支持标准行内链接、引用式链接 [MoonBit 官网][mb] 以及自动链接 <https://mooncakes.io>，重复引用 [官网][mb] 会自动合并为同一个文末编号！
-
-### v0.2 核心特性一览
-
-- **多级嵌套列表**
-  - 支持无序与有序嵌套缩进
-  - 兼容 GitHub Callout 与任务清单
-- **个性化排版体验**
-  - 内置 6 套微信风格主题 + 顶部自由取色器
-  - 支持 YAML Frontmatter 卡片、\`[TOC]\` 目录与顶部阅读信息栏
-
-### 纯内联代码高亮演示
+可以从[官网](https://www.moonbitlang.cn)、[文档入口][mb] 或 <https://www.moonbitlang.cn> 了解 MoonBit。
 
 \`\`\`moonbit
-// 纯 MoonBit 编译微信公众号内联 HTML
-pub fn build_article(md : String) -> String {
-  let opts = { ..RenderOptions::default(), include_toc: true, auto_cjk_spacing: true }
-  compile_wechat(md, opts)
+fn double(x : Int) -> Int {
+  x * 2
 }
 \`\`\`
 
-### 功能对比
+## 再试试这几步
 
-| 能力 | 传统网页排版 | wxmd (MoonBit) |
-|:---|:---:|:---|
-| 样式内联方式 | 依赖浏览器 DOM 计算 | 纯 MoonBit 编译期直接生成 |
-| 语法高亮 | 依赖外部 CSS 类 | 纯内联 \`<span style>\` |
-| 发布前体检 | 无 | 内置 WX001–WX010 规则 |
+- [x] 切换主题，查看代码与标题颜色
+- [ ] 切换到手机视图，检查表格和段落
+- [ ] 点击「体检测试样例」，再点击提示定位原文
 
-### 发布清单
+## 发布前复核
 
-- [x] 所有样式均为内联 \`style\` 属性
-- [x] 已过滤危险协议并转义原始 HTML
-- [ ] 点击右上角「一键复制到公众号」直接粘贴验证
+| 检查项 | 预期结果 |
+| --- | --- |
+| 代码 | 缩进和颜色保留 |
+| 链接 | 三处引用共用编号 |
+| 窄屏 | 表格内容可读 |
+
+> [!TIP]
+> 粘贴到草稿箱后，再用手机预览一次。
 
 [mb]: https://www.moonbitlang.cn
 `;
@@ -448,9 +447,9 @@ pub fn build_article(md : String) -> String {
 
 <style>body { color: red; }</style>
 
-![](http://example.com/non-https-image.png)
+![本地图](./cover.png)
 
-这里引用了一个不存在的链接 [点我][missing_ref] 以及一个空链接 [空地址]()。
+这里引用了一个不存在的链接 [点我][missing_ref] 以及一个空链接 **[空地址]()**。
 
 \`\`\`
 // WX002：未标注语言名 + WX001：单行超长代码在手机端容易出现横向滚动条，建议适当折行保持清晰阅读体验
@@ -520,9 +519,9 @@ let very_long_line = "this line intentionally exceeds seventy-two characters for
       showToast('已恢复主题默认主色');
     });
 
+    let lastMarkdown;
     function update() {
       const md = editor.value;
-      try { localStorage.setItem(STORAGE_KEY, md); } catch {}
 
       lastHtml = render_wechat_html_v2(
         md,
@@ -538,7 +537,10 @@ let very_long_line = "this line intentionally exceeds seventy-two characters for
       preview.innerHTML = lastHtml;
       sourceView.textContent = lastHtml;
 
-      const stats = JSON.parse(analyze_json(md));
+      if (lastMarkdown === md) return;
+      const { stats, diagnostics } = JSON.parse(inspect_article_json(md));
+      lastMarkdown = md;
+      try { localStorage.setItem(STORAGE_KEY, md); } catch {}
       statsBar.innerHTML = `
         <span>字数 <strong>${stats.total_words}</strong></span>
         <span>约 <strong>${stats.read_minutes}</strong> 分钟</span>
@@ -546,20 +548,31 @@ let very_long_line = "this line intentionally exceeds seventy-two characters for
         <span>代码块 <strong>${stats.code_blocks}</strong></span>
         <span>链接 <strong>${stats.links}</strong></span>
       `;
-
-      const diags = JSON.parse(lint_json(md));
-      if (diags.length === 0) {
-        lintPanel.innerHTML = `<div class="lint-ok">✓ 微信发布体检通过（WX001–WX010 全部无告警）</div>`;
-      } else {
-        lintPanel.innerHTML = diags
-          .map(
-            (d) => `
-          <div class="lint-item">
-            <span class="tag tag-${d.level}">${d.code}</span>
-            <span>第 ${d.line} 行：${d.message}</span>
-          </div>`,
-          )
-          .join('');
+      lintPanel.replaceChildren();
+      if (!diagnostics.length) {
+        lintPanel.innerHTML = '<div class="lint-ok">✓ 当前 11 条规则未发现问题，粘贴后请复核排版。</div>';
+        return;
+      }
+      for (const d of diagnostics) {
+        const item = document.createElement('button');
+        item.className = 'lint-item';
+        item.title = '点击定位到原文';
+        const badge = document.createElement('span');
+        badge.className = 'tag tag-' + d.level;
+        badge.textContent = d.code;
+        const message = document.createElement('span');
+        message.textContent = `第 ${d.line} 行 · ${d.message}`;
+        item.append(badge, message);
+        item.addEventListener('click', () => {
+          const lines = editor.value.split('\n');
+          const start = lines.slice(0, d.line - 1).reduce((n, line) => n + line.length + 1, 0);
+          editor.focus();
+          editor.setSelectionRange(start, start + lines[d.line - 1].length);
+          // Let the browser scroll to the caret even when paragraphs wrap.
+          editor.blur();
+          editor.focus();
+        });
+        lintPanel.append(item);
       }
     }
 
@@ -584,27 +597,60 @@ let very_long_line = "this line intentionally exceeds seventy-two characters for
       viewportLabel.textContent = isMobile ? '手机视图 (390px)' : '桌面宽屏视图';
     });
 
-    document.getElementById('loadSample').addEventListener('click', () => {
-      editor.value = SAMPLE_MD;
+    function loadMarkdown(md, message) {
+      if (editor.value.trim() && editor.value !== SAMPLE_MD && editor.value !== LINT_DEMO_MD &&
+          !confirm('替换当前文章和本地草稿？请先保存需要保留的内容。')) return;
+      editor.value = md;
+      editor.scrollTop = previewWrap.scrollTop = sourceView.scrollTop = 0;
       update();
-      showToast('已重置为 v0.2 功能演示示例');
-    });
+      showToast(message);
+    }
+    document.getElementById('loadSample').addEventListener('click', () => loadMarkdown(SAMPLE_MD, '已恢复示例'));
+    document.getElementById('loadLintDemo').addEventListener('click', () =>
+      loadMarkdown(LINT_DEMO_MD, '点击体检提示可定位到原文'));
 
-    document.getElementById('loadLintDemo').addEventListener('click', () => {
-      editor.value = LINT_DEMO_MD;
+    function filePicker(button, input, handle, error) {
+      const picker = document.getElementById(input);
+      document.getElementById(button).addEventListener('click', () => picker.click());
+      picker.addEventListener('change', async () => {
+        const file = picker.files[0];
+        picker.value = '';
+        if (!file) return;
+        try { handle(await file.text()); } catch { showToast(error); }
+      });
+    }
+    filePicker('openMd', 'mdFile', md => loadMarkdown(md, '已打开本地文章'), '读取失败，请选择 UTF-8 Markdown 文件');
+    filePicker('importTheme', 'themeFile', text => {
+      const config = JSON.parse(text);
+      const theme = themes.find(t => t.id === config.theme);
+      if (config.version !== 1 || !theme ||
+          typeof config.accent !== 'string' || (config.accent && !/^#[0-9a-f]{6}$/i.test(config.accent)) ||
+          ![14, 15, 16, 17].includes(config.fontSize)) throw Error();
+      currentTheme = theme.id;
+      customAccent = config.accent;
+      customColorInput.value = customAccent || theme.accent;
+      optFontSize.value = String(config.fontSize);
+      Array.from(themeGroup.children).forEach((btn, i) => btn.classList.toggle('active', themes[i] === theme));
       update();
-      showToast('已加载微信体检测试样例，请查看左下角诊断');
+      showToast('主题已导入');
+    }, '主题文件无效，请选择 wxmd 导出的 JSON');
+
+    function download(name, content, type) {
+      const url = URL.createObjectURL(new Blob([content], { type }));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+    document.getElementById('exportTheme').addEventListener('click', () => {
+      const config = { version: 1, theme: currentTheme, accent: customAccent, fontSize: Number(optFontSize.value) };
+      download('wxmd-theme.json', JSON.stringify(config, null, 2), 'application/json');
     });
 
     document.getElementById('downloadHtml').addEventListener('click', () => {
-      const full = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><title>wxmd export</title></head><body style="max-width:720px;margin:24px auto;padding:0 16px;">${lastHtml}</body></html>`;
-      const blob = new Blob([full], { type: 'text/html;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'wechat-article.html';
-      a.click();
-      URL.revokeObjectURL(url);
+      const full = `<!DOCTYPE html><html lang="zh-CN"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>wxmd export</title></head><body style="max-width:720px;margin:24px auto;padding:0 16px;">${lastHtml}</body></html>`;
+      download('wechat-article.html', full, 'text/html;charset=utf-8');
       showToast('已导出 wechat-article.html');
     });
 
@@ -625,18 +671,20 @@ let very_long_line = "this line intentionally exceeds seventy-two characters for
           await navigator.clipboard.write([
             new ClipboardItem({ 'text/html': htmlBlob, 'text/plain': textBlob }),
           ]);
-          showToast('已复制富文本！可直接 Ctrl+V 粘贴到微信公众号后台');
+          showToast('富文本已复制，粘贴后请检查排版');
           return;
         }
       } catch {}
+      tabPreview.click();
       const range = document.createRange();
       range.selectNodeContents(preview);
       const sel = window.getSelection();
       sel.removeAllRanges();
       sel.addRange(range);
-      document.execCommand('copy');
-      sel.removeAllRanges();
-      showToast('已复制富文本！可直接粘贴到微信公众号后台');
+      let copied = false;
+      try { copied = document.execCommand('copy'); } catch {}
+      if (copied) sel.removeAllRanges();
+      showToast(copied ? '富文本已复制，粘贴后请检查排版' : '自动复制失败，已选中预览，请手动复制');
     });
 
     const saved = (() => {
