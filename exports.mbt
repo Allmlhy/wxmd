@@ -9,7 +9,15 @@ fn json_escape(s : String) -> String {
       '\n' => buf.write_string("\\n")
       '\r' => buf.write_string("\\r")
       '\t' => buf.write_string("\\t")
-      _ => buf.write_char(c)
+      _ =>
+        if c.to_int() < 32 {
+          let hex = "0123456789abcdef".to_array()
+          buf.write_string("\\u00")
+          buf.write_char(hex[c.to_int() / 16])
+          buf.write_char(hex[c.to_int() % 16])
+        } else {
+          buf.write_char(c)
+        }
     }
   }
   buf.write_char('"')
@@ -95,7 +103,11 @@ pub fn list_themes_json() -> String {
 /// JS export: return article statistics as JSON.
 #export_name("analyze_json")
 pub fn analyze_json(markdown : String) -> String {
-  let s = analyze_article(markdown)
+  stats_json(analyze_article(markdown))
+}
+
+///|
+fn stats_json(s : ArticleStats) -> String {
   let buf = StringBuilder()
   buf.write_string("{\"cjk_chars\":")
   buf.write_string(s.cjk_chars.to_string())
@@ -121,7 +133,11 @@ pub fn analyze_json(markdown : String) -> String {
 /// JS export: return WeChat compatibility diagnostics as JSON array.
 #export_name("lint_json")
 pub fn lint_json(markdown : String) -> String {
-  let diags = lint_wechat(markdown)
+  diagnostics_json(lint_wechat(markdown))
+}
+
+///|
+fn diagnostics_json(diags : Array[Diagnostic]) -> String {
   let buf = StringBuilder()
   buf.write_char('[')
   for i in 0..<diags.length() {
@@ -141,4 +157,19 @@ pub fn lint_json(markdown : String) -> String {
   }
   buf.write_char(']')
   buf.to_string()
+}
+
+///|
+/// Share the source map and parsed document between diagnostics and statistics.
+#export_name("inspect_article_json")
+pub fn inspect_article_json(markdown : String) -> String {
+  let resources = []
+  let doc = parse_with_resources(markdown, Some(resources))
+  let stats = analyze_parsed(markdown, doc)
+  let diagnostics = lint_parsed(markdown, doc, resources, stats)
+  "{\"stats\":" +
+  stats_json(stats) +
+  ",\"diagnostics\":" +
+  diagnostics_json(diagnostics) +
+  "}"
 }

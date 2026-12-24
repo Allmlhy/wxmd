@@ -25,7 +25,12 @@ fn is_safe_url(url : String) -> Bool {
   if trimmed == "" {
     return false
   }
-  let lower = normalize_lang(trimmed)
+  for c in trimmed.to_array() {
+    if c.to_int() < 32 {
+      return false
+    }
+  }
+  let lower = to_lower_ascii(trimmed)
   if lower.has_prefix("javascript:") ||
     lower.has_prefix("vbscript:") ||
     (lower.has_prefix("data:") && !lower.has_prefix("data:image/")) {
@@ -36,7 +41,7 @@ fn is_safe_url(url : String) -> Bool {
 
 ///|
 fn is_external_url(url : String) -> Bool {
-  let lower = normalize_lang(url)
+  let lower = to_lower_ascii(url)
   lower.has_prefix("http://") || lower.has_prefix("https://")
 }
 
@@ -688,7 +693,7 @@ pub fn compile_wechat(markdown : String, opts : RenderOptions) -> String {
     render_frontmatter_header(theme, fm, buf)
   }
   if opts.show_reading_meta {
-    render_reading_meta_bar(theme, analyze_article(markdown), buf)
+    render_reading_meta_bar(theme, analyze_parsed(markdown, doc), buf)
   }
   if opts.include_toc && !has_explicit_toc(doc.blocks) {
     render_toc_box(ctx, buf)
@@ -777,6 +782,11 @@ fn count_blocks_stats(
 ///|
 /// Compute reading time and structural statistics for a Markdown article.
 pub fn analyze_article(markdown : String) -> ArticleStats {
+  analyze_parsed(markdown, parse_document(markdown))
+}
+
+///|
+fn analyze_parsed(markdown : String, doc : Document) -> ArticleStats {
   let chars = markdown.to_array()
   let mut cjk = 0
   let mut eng = 0
@@ -798,7 +808,6 @@ pub fn analyze_article(markdown : String) -> ArticleStats {
 
   let total = cjk + eng
   let minutes = if total == 0 { 0 } else { (total + 299) / 300 }
-  let doc = parse_document(markdown)
   let headings = Ref(0)
   let code_blocks = Ref(0)
   let links = Ref(0)
@@ -835,8 +844,20 @@ fn strip_inline_code(line : String) -> String {
 }
 
 ///|
-/// Run WeChat Official Account compatibility diagnostics (WX001–WX010) on raw Markdown.
+/// Run WeChat Official Account compatibility diagnostics (WX001–WX011) on raw Markdown.
 pub fn lint_wechat(markdown : String) -> Array[Diagnostic] {
+  let resources = []
+  let doc = parse_with_resources(markdown, Some(resources))
+  lint_parsed(markdown, doc, resources, analyze_parsed(markdown, doc))
+}
+
+///|
+fn lint_parsed(
+  markdown : String,
+  doc : Document,
+  resources : Array[(Int32, Inline)],
+  stats : ArticleStats,
+) -> Array[Diagnostic] {
   let lines = split_lines(markdown)
   let (_, body_start) = parse_frontmatter(lines)
   let diags : Array[Diagnostic] = []
@@ -904,50 +925,57 @@ pub fn lint_wechat(markdown : String) -> Array[Diagnostic] {
         })
       }
     }
+  }
 
-    let inlines = parse_inlines(trimmed)
-    for node in inlines {
-      match node {
-        Image(alt, url) => {
-          if trim_str(url) == "" {
-            diags.push({
-              level: "error",
-              code: "WX005",
-              line: line_no,
-              message: "图片链接为空，粘贴到公众号后将无法显示",
-            })
-          } else if normalize_lang(url).has_prefix("http://") {
-            diags.push({
-              level: "warning",
-              code: "WX006",
-              line: line_no,
-              message: "图片使用非加密 http:// 地址，建议改为 https:// 以防公众号抓取失败",
-            })
-          }
-          if trim_str(alt) == "" {
-            diags.push({
-              level: "info",
-              code: "WX007",
-              line: line_no,
-              message: "图片缺少说明文字（alt），补充后可自动生成图注",
-            })
-          }
+  for resource in resources {
+    let (line_no, node) = resource
+    match node {
+      Image(alt, url) => {
+        if trim_str(url) == "" {
+          diags.push({
+            level: "error",
+            code: "WX005",
+            line: line_no,
+            message: "图片链接为空，粘贴到公众号后将无法显示",
+          })
+        } else if to_lower_ascii(url).has_prefix("http://") {
+          diags.push({
+            level: "warning",
+            code: "WX006",
+            line: line_no,
+            message: "图片使用非加密 http:// 地址，建议改为 https:// 以防公众号抓取失败",
+          })
+        } else if !is_external_url(url) &&
+          !to_lower_ascii(url).has_prefix("data:image/") {
+          diags.push({
+            level: "warning",
+            code: "WX011",
+            line: line_no,
+            message: "图片缺少完整的网络地址，建议上传后使用 HTTPS 链接",
+          })
         }
-        Link(_, url) =>
-          if trim_str(url) == "" {
-            diags.push({
-              level: "error",
-              code: "WX008",
-              line: line_no,
-              message: "超链接地址为空",
-            })
-          }
-        _ => ()
+        if trim_str(alt) == "" {
+          diags.push({
+            level: "info",
+            code: "WX007",
+            line: line_no,
+            message: "图片缺少说明文字（alt），补充后可自动生成图注",
+          })
+        }
       }
+      Link(_, url) =>
+        if trim_str(url) == "" {
+          diags.push({
+            level: "error",
+            code: "WX008",
+            line: line_no,
+            message: "超链接地址为空",
+          })
+        }
+      _ => ()
     }
   }
 
-  let doc = parse_document(markdown)
   for missing in doc.missing_refs {
     diags.push({
       level: "error",
@@ -957,7 +985,6 @@ pub fn lint_wechat(markdown : String) -> Array[Diagnostic] {
     })
   }
 
-  let stats = analyze_article(markdown)
   if stats.total_words >= 600 && subheading_count == 0 {
     diags.push({
       level: "info",
@@ -967,5 +994,6 @@ pub fn lint_wechat(markdown : String) -> Array[Diagnostic] {
     })
   }
 
+  diags.sort_by(fn(a, b) { a.line.compare(b.line) })
   diags
 }

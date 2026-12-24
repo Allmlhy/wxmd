@@ -635,3 +635,112 @@ test "v0.1 and v0.2 JS exports return valid HTML and JSON" {
   assert_true(html_v2.contains("用 MoonBit 写"))
   assert_true(html_v2.contains("<mark style="))
 }
+
+///|
+test "nested and styled links are diagnosed once" {
+  let d = @wxmd.lint_wechat(
+    "**[示例]()** 和 ==~~[空]()~~==\n\n*![图](http://a.cn/x)*",
+  )
+  assert_eq(d.length(), 3)
+  assert_eq(d[0].code, "WX008")
+  assert_eq(d[1].code, "WX008")
+  assert_eq(d[2].code, "WX006")
+  assert_eq(d[2].line, 3)
+}
+
+///|
+test "paragraph offsets preserve missing reference lines across emoji and CRLF" {
+  let md = "😀 第一行\r\n第二行\r\n[点我][missing]"
+  assert_eq(@wxmd.parse_document(md).missing_refs[0].0, 3)
+  assert_eq(@wxmd.lint_wechat(md)[0].line, 3)
+}
+
+///|
+test "multi-line bold and removed definitions preserve resource lines" {
+  let md = "前言\n[id]: https://example.org\n**第一行\n[空]() [文][missing]**"
+  let d = @wxmd.lint_wechat(md)
+  assert_eq(d.length(), 2)
+  assert_eq(d[0].line, 4)
+  assert_eq(d[1].line, 4)
+}
+
+///|
+test "quoted list and table diagnostics are in source order" {
+  let md = "> [说明][none]\n\n- [空]()\n  - ![图](../a.png)\n\n|项目|\n|---|\n|[地址]()|"
+  let d = @wxmd.lint_wechat(md)
+  assert_eq(d.length(), 4)
+  assert_eq(d[0].line, 1)
+  assert_eq(d[1].line, 3)
+  assert_eq(d[2].line, 4)
+  assert_eq(d[3].line, 8)
+}
+
+///|
+test "reference images resolve definitions and keep the usage line" {
+  let md = "正文\n![封面][pic]\n\n[pic]: http://example.org/p.png \"题图\""
+  let html = @wxmd.compile_with_theme(md, "classic")
+  assert_true(html.contains("<img src=\"http://example.org/p.png\""))
+  assert_true(!html.contains("参考链接"))
+  let d = @wxmd.lint_wechat(md)
+  assert_eq(d.length(), 1)
+  assert_eq(d[0].code, "WX006")
+  assert_eq(d[0].line, 2)
+}
+
+///|
+test "shortcut and collapsed image references" {
+  let md = "![图][] ![图]\n\n[图]: https://example.org/a.png"
+  assert_eq(@wxmd.analyze_article(md).images, 2)
+  assert_eq(@wxmd.analyze_article(md).links, 0)
+}
+
+///|
+test "missing reference image reports only one WX010" {
+  let d = @wxmd.lint_wechat("![图][missing]")
+  assert_eq(d.length(), 1)
+  assert_eq(d[0].code, "WX010")
+}
+
+///|
+test "WX011 warns on local images but accepts hosted and embedded ones" {
+  let d = @wxmd.lint_wechat(
+    "![图](./a.png) ![图](https://a.cn/x) ![图](data:image/png;base64,AA==)",
+  )
+  assert_eq(d.length(), 1)
+  assert_eq(d[0].code, "WX011")
+}
+
+///|
+test "inline and fenced examples do not create resource warnings" {
+  assert_eq(
+    @wxmd.lint_wechat("`[空]()`\n\n~~~md\n![图片](local.png)\n~~~").length(),
+    0,
+  )
+}
+
+///|
+test "bare URL punctuation and optional link titles share a footnote" {
+  let md = "参考：https://example.org/a_(b)。[参考](https://example.org/a_(b) \"题目\")"
+  let html = @wxmd.compile_with_theme(md, "classic")
+  assert_eq(@wxmd.analyze_article(md).links, 2)
+  assert_true(html.contains("[1]"))
+  assert_true(!html.contains("[2]"))
+  assert_true(!html.contains("题目"))
+}
+
+///|
+test "bare URL ignores code and embedded words" {
+  let md = "`https://a.cn` xhttps://a.cn (https://a.cn)."
+  assert_eq(@wxmd.analyze_article(md).links, 1)
+}
+
+///|
+test "combined diagnostics match individual exports" {
+  let md = "## 文章\n\n**[示例]()**"
+  let expected = "{\"stats\":" +
+    @wxmd.analyze_json(md) +
+    ",\"diagnostics\":" +
+    @wxmd.lint_json(md) +
+    "}"
+  assert_eq(@wxmd.inspect_article_json(md), expected)
+}

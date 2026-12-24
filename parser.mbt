@@ -368,6 +368,26 @@ fn parse_callout_marker(first_line : String) -> CalloutKind? {
 }
 
 ///|
+// Strip optional quoted titles before URL comparison and rendering.
+fn link_destination(raw : String) -> String {
+  let value = trim_str(raw)
+  let cs = value.to_array()
+  let n = cs.length()
+  for j in 1..<n {
+    if is_ws(cs[j - 1]) &&
+      (cs[j] == '"' || cs[j] == '\'') &&
+      j + 1 < n &&
+      cs[n - 1] == cs[j] {
+      return link_destination(chars_slice(cs, 0, j))
+    }
+  }
+  if n >= 2 && cs[0] == '<' && cs[n - 1] == '>' {
+    return chars_slice(cs, 1, n - 1)
+  }
+  value
+}
+
+///|
 /// Parse a Markdown link reference definition line: `[id]: https://example.com`
 fn parse_ref_def_line(trimmed : String) -> (String, String)? {
   let chars = trimmed.to_array()
@@ -385,7 +405,7 @@ fn parse_ref_def_line(trimmed : String) -> (String, String)? {
     return None
   }
   let id = to_lower_ascii(trim_str(chars_slice(chars, 1, close)))
-  let url = trim_str(chars_slice(chars, close + 2, chars.length()))
+  let url = link_destination(chars_slice(chars, close + 2, chars.length()))
   if id == "" || url == "" {
     return None
   }
@@ -535,17 +555,94 @@ fn find_url_close_paren(chars : Array[Char], start : Int32) -> Int32 {
 }
 
 ///|
-fn parse_inlines_with_refs(
+// Conservative bare HTTP(S) detection for prose, including Chinese delimiters.
+fn bare_url_end(cs : Array[Char], start : Int32) -> Int32 {
+  let prefix = to_lower_ascii(chars_slice(cs, start, start + 8))
+  let scheme = if prefix == "https://" {
+    8
+  } else if prefix.has_prefix("http://") {
+    7
+  } else {
+    return start
+  }
+  let begin = start + scheme
+  let mut end = begin
+  let mut depth = 0
+  while end < cs.length() {
+    match cs[end] {
+      ' '
+      | '\n'
+      | '\t'
+      | '\r'
+      | '<'
+      | '>'
+      | '"'
+      | '\''
+      | ']'
+      | '`'
+      | '，'
+      | '。'
+      | '、'
+      | '！'
+      | '？'
+      | '；'
+      | '：'
+      | '）'
+      | '】'
+      | '”' => break
+      '(' => depth = depth + 1
+      ')' => if depth == 0 { break } else { depth = depth - 1 }
+      _ => ()
+    }
+    end = end + 1
+  }
+  while end > begin {
+    match cs[end - 1] {
+      '.' | ',' | '!' | '?' | ':' | ';' => end = end - 1
+      _ => break
+    }
+  }
+  if end == begin {
+    start
+  } else {
+    end
+  }
+}
+
+///|
+// Keep source locations private so public AST nodes remain compatible.
+priv struct ParseContext {
+  refs : Array[(String, String)]
+  missing_refs : Array[(Int32, String)]
+  resources : Array[(Int32, Inline)]?
+}
+
+///|
+fn parse_line(
   text : String,
-  refs : Array[(String, String)],
+  ctx : ParseContext,
   line_no : Int32,
-  missing_refs : Array[(Int32, String)],
+) -> Array[Inline] {
+  parse_span(text, ctx, fn(_) { line_no })
+}
+
+///|
+fn parse_span(
+  text : String,
+  ctx : ParseContext,
+  line_at : (Int32) -> Int32,
 ) -> Array[Inline] {
   let chars = text.to_array()
   let len = chars.length()
   let out : Array[Inline] = []
   let text_buf = StringBuilder()
 
+  let add_resource = fn(node : Inline, offset : Int32) {
+    out.push(node)
+    if ctx.resources is Some(items) {
+      items.push((line_at(offset), node))
+    }
+  }
   let flush_text = fn() {
     let s = text_buf.to_string()
     if s != "" {
@@ -618,72 +715,81 @@ fn parse_inlines_with_refs(
         let lower = to_lower_ascii(candidate)
         if lower.has_prefix("https://") || lower.has_prefix("http://") {
           flush_text()
-          out.push(Link(candidate, candidate))
+          add_resource(Link(candidate, candidate), i)
           i = j + 1
           continue
         }
       }
     }
 
-    // Image: ![alt](url)
-    if c == '!' && i + 1 < len && chars[i + 1] == '[' {
-      let mut close_bracket = i + 2
-      while close_bracket < len && chars[close_bracket] != ']' {
-        close_bracket = close_bracket + 1
-      }
-      if close_bracket + 1 < len && chars[close_bracket + 1] == '(' {
-        let close_paren = find_url_close_paren(chars, close_bracket + 2)
-        if close_paren < len {
-          flush_text()
-          let alt = chars_slice(chars, i + 2, close_bracket)
-          let url = trim_str(chars_slice(chars, close_bracket + 2, close_paren))
-          out.push(Image(alt, url))
-          i = close_paren + 1
-          continue
-        }
+    if (c == 'h' || c == 'H') &&
+      (
+        i == 0 ||
+        is_ws(chars[i - 1]) ||
+        is_cjk(chars[i - 1]) ||
+        chars[i - 1] == '(' ||
+        chars[i - 1] == '（' ||
+        chars[i - 1] == '：'
+      ) {
+      let end = bare_url_end(chars, i)
+      if end > i {
+        let url = chars_slice(chars, i, end)
+        flush_text()
+        add_resource(Link(url, url), i)
+        i = end
+        continue
       }
     }
 
-    // Inline link [label](url), full/collapsed ref [label][ref], or shortcut ref [label]
-    if c == '[' {
-      let mut close_bracket = i + 1
-      while close_bracket < len && chars[close_bracket] != ']' {
-        close_bracket = close_bracket + 1
+    // Links and images share inline, full, collapsed and shortcut forms.
+    let image = c == '!' && i + 1 < len && chars[i + 1] == '['
+    if image || c == '[' {
+      let start = if image { i + 2 } else { i + 1 }
+      let mut close = start
+      while close < len && chars[close] != ']' {
+        close = close + 1
       }
-      if close_bracket + 1 < len && chars[close_bracket + 1] == '(' {
-        let close_paren = find_url_close_paren(chars, close_bracket + 2)
-        if close_paren < len {
-          flush_text()
-          let label = chars_slice(chars, i + 1, close_bracket)
-          let url = trim_str(chars_slice(chars, close_bracket + 2, close_paren))
-          out.push(Link(label, url))
-          i = close_paren + 1
-          continue
-        }
-      } else if close_bracket + 1 < len && chars[close_bracket + 1] == '[' {
-        let mut close_ref = close_bracket + 2
-        while close_ref < len && chars[close_ref] != ']' {
-          close_ref = close_ref + 1
-        }
-        if close_ref < len {
-          let label = chars_slice(chars, i + 1, close_bracket)
-          let raw_ref = chars_slice(chars, close_bracket + 2, close_ref)
-          let ref_key = if trim_str(raw_ref) == "" { label } else { raw_ref }
-          if lookup_ref(refs, ref_key) is Some(url) {
-            flush_text()
-            out.push(Link(label, url))
-            i = close_ref + 1
-            continue
-          } else {
-            missing_refs.push((line_no, ref_key))
+      if close < len {
+        let label = chars_slice(chars, start, close)
+        let mut end = close + 1
+        let mut target = None
+        if end < len && chars[end] == '(' {
+          let paren = find_url_close_paren(chars, end + 1)
+          if paren < len {
+            target = Some(link_destination(chars_slice(chars, end + 1, paren)))
+            end = paren + 1
           }
+        } else if end < len && chars[end] == '[' {
+          let mut last = end + 1
+          while last < len && chars[last] != ']' {
+            last = last + 1
+          }
+          if last < len {
+            let key = chars_slice(chars, end + 1, last)
+            let id = if trim_str(key) == "" { label } else { key }
+            target = lookup_ref(ctx.refs, id)
+            end = last + 1
+            if target is None {
+              ctx.missing_refs.push((line_at(i), id))
+              text_buf.write_string(chars_slice(chars, i, end))
+              i = end
+              continue
+            }
+          }
+        } else if label != "" {
+          target = lookup_ref(ctx.refs, label)
         }
-      } else if close_bracket < len && close_bracket > i + 1 {
-        let label = chars_slice(chars, i + 1, close_bracket)
-        if lookup_ref(refs, label) is Some(url) {
+        if target is Some(url) {
           flush_text()
-          out.push(Link(label, url))
-          i = close_bracket + 1
+          add_resource(
+            if image {
+              Image(label, url)
+            } else {
+              Link(label, url)
+            },
+            i,
+          )
+          i = end
           continue
         }
       }
@@ -699,7 +805,7 @@ fn parse_inlines_with_refs(
         flush_text()
         let inner = chars_slice(chars, i + 2, j)
         out.push(
-          Highlight(parse_inlines_with_refs(inner, refs, line_no, missing_refs)),
+          Highlight(parse_span(inner, ctx, fn(pos) { line_at(i + 2 + pos) })),
         )
         i = j + 2
         continue
@@ -715,9 +821,7 @@ fn parse_inlines_with_refs(
       if j + 1 < len && j > i + 2 {
         flush_text()
         let inner = chars_slice(chars, i + 2, j)
-        out.push(
-          Bold(parse_inlines_with_refs(inner, refs, line_no, missing_refs)),
-        )
+        out.push(Bold(parse_span(inner, ctx, fn(pos) { line_at(i + 2 + pos) })))
         i = j + 2
         continue
       }
@@ -733,7 +837,7 @@ fn parse_inlines_with_refs(
         flush_text()
         let inner = chars_slice(chars, i + 2, j)
         out.push(
-          Strike(parse_inlines_with_refs(inner, refs, line_no, missing_refs)),
+          Strike(parse_span(inner, ctx, fn(pos) { line_at(i + 2 + pos) })),
         )
         i = j + 2
         continue
@@ -750,7 +854,7 @@ fn parse_inlines_with_refs(
         flush_text()
         let inner = chars_slice(chars, i + 1, j)
         out.push(
-          Italic(parse_inlines_with_refs(inner, refs, line_no, missing_refs)),
+          Italic(parse_span(inner, ctx, fn(pos) { line_at(i + 1 + pos) })),
         )
         i = j + 1
         continue
@@ -768,15 +872,14 @@ fn parse_inlines_with_refs(
 ///|
 /// Parse inline Markdown elements (bold, italic, strike, highlight, code, links, images, autolinks).
 pub fn parse_inlines(text : String) -> Array[Inline] {
-  parse_inlines_with_refs(text, [], 1, [])
+  parse_line(text, { refs: [], missing_refs: [], resources: None, }, 1)
 }
 
 ///|
 fn parse_blocks_from_lines(
   lines : Array[String],
   line_numbers : Array[Int32],
-  refs : Array[(String, String)],
-  missing_refs : Array[(Int32, String)],
+  ctx : ParseContext,
 ) -> Array[Block] {
   let blocks : Array[Block] = []
   let mut i = 0
@@ -821,12 +924,7 @@ fn parse_blocks_from_lines(
 
     // Heading
     if parse_heading_line(trimmed) is Some((level, content)) {
-      blocks.push(
-        Heading(
-          level,
-          parse_inlines_with_refs(content, refs, cur_line_no, missing_refs),
-        ),
-      )
+      blocks.push(Heading(level, parse_line(content, ctx, cur_line_no)))
       i = i + 1
       continue
     }
@@ -844,9 +942,7 @@ fn parse_blocks_from_lines(
         let header_cells = split_table_cells(trimmed)
         let headers : Array[Array[Inline]] = []
         for cell in header_cells {
-          headers.push(
-            parse_inlines_with_refs(cell, refs, cur_line_no, missing_refs),
-          )
+          headers.push(parse_line(cell, ctx, cur_line_no))
         }
         let rows : Array[Array[Array[Inline]]] = []
         i = i + 2
@@ -858,9 +954,7 @@ fn parse_blocks_from_lines(
           let raw_cells = split_table_cells(row_line)
           let parsed_row : Array[Array[Inline]] = []
           for cell in raw_cells {
-            parsed_row.push(
-              parse_inlines_with_refs(cell, refs, line_numbers[i], missing_refs),
-            )
+            parsed_row.push(parse_line(cell, ctx, line_numbers[i]))
           }
           rows.push(parsed_row)
           i = i + 1
@@ -889,18 +983,13 @@ fn parse_blocks_from_lines(
             body_nums.push(inner_nums[idx])
           }
           blocks.push(
-            Callout(
-              kind,
-              parse_blocks_from_lines(body_lines, body_nums, refs, missing_refs),
-            ),
+            Callout(kind, parse_blocks_from_lines(body_lines, body_nums, ctx)),
           )
           continue
         }
       }
       blocks.push(
-        Blockquote(
-          parse_blocks_from_lines(inner_lines, inner_nums, refs, missing_refs),
-        ),
+        Blockquote(parse_blocks_from_lines(inner_lines, inner_nums, ctx)),
       )
       continue
     }
@@ -913,12 +1002,7 @@ fn parse_blocks_from_lines(
           is Some((checked, content)) {
           items.push({
             checked,
-            content: parse_inlines_with_refs(
-              content,
-              refs,
-              line_numbers[i],
-              missing_refs,
-            ),
+            content: parse_line(content, ctx, line_numbers[i]),
           })
           i = i + 1
         } else {
@@ -962,14 +1046,12 @@ fn parse_blocks_from_lines(
               }
             }
             let children = if sub_lines.length() > 0 {
-              parse_blocks_from_lines(sub_lines, sub_nums, refs, missing_refs)
+              parse_blocks_from_lines(sub_lines, sub_nums, ctx)
             } else {
               []
             }
             items.push({
-              content: parse_inlines_with_refs(
-                content, refs, item_line, missing_refs,
-              ),
+              content: parse_line(content, ctx, item_line),
               children,
             })
           } else {
@@ -1013,14 +1095,12 @@ fn parse_blocks_from_lines(
               }
             }
             let children = if sub_lines.length() > 0 {
-              parse_blocks_from_lines(sub_lines, sub_nums, refs, missing_refs)
+              parse_blocks_from_lines(sub_lines, sub_nums, ctx)
             } else {
               []
             }
             items.push({
-              content: parse_inlines_with_refs(
-                content, refs, item_line, missing_refs,
-              ),
+              content: parse_line(content, ctx, item_line),
               children,
             })
           } else {
@@ -1036,30 +1116,37 @@ fn parse_blocks_from_lines(
 
     // Paragraph
     let para_buf = StringBuilder()
-    let mut first_line = true
-    let start_line = cur_line_no
+    // Keep offsets in Unicode scalar values, like parse_span's Char array.
+    let starts : Array[(Int32, Int32)] = []
+    let mut offset = 0
     while i < lines.length() {
       let cur = trim_start_spaces(lines[i])
-      if cur == "" || (!first_line && is_block_start(lines, i)) {
+      if cur == "" || (starts.length() > 0 && is_block_start(lines, i)) {
         break
       }
-      if !first_line {
+      if starts.length() > 0 {
         para_buf.write_char(' ')
+        offset = offset + 1
       }
+      starts.push((offset, line_numbers[i]))
       para_buf.write_string(cur)
-      first_line = false
+      offset = offset + cur.to_array().length()
       i = i + 1
     }
-    blocks.push(
-      Paragraph(
-        parse_inlines_with_refs(
-          para_buf.to_string(),
-          refs,
-          start_line,
-          missing_refs,
-        ),
-      ),
-    )
+    let line_at = fn(pos : Int32) {
+      let mut lo = 0
+      let mut hi = starts.length()
+      while lo + 1 < hi {
+        let mid = (lo + hi) / 2
+        if starts[mid].0 <= pos {
+          lo = mid
+        } else {
+          hi = mid
+        }
+      }
+      starts[lo].1
+    }
+    blocks.push(Paragraph(parse_span(para_buf.to_string(), ctx, line_at)))
   }
 
   blocks
@@ -1068,6 +1155,14 @@ fn parse_blocks_from_lines(
 ///|
 /// Parse a full Markdown document including optional YAML frontmatter and reference links.
 pub fn parse_document(input : String) -> Document {
+  parse_with_resources(input, None)
+}
+
+///|
+fn parse_with_resources(
+  input : String,
+  resources : Array[(Int32, Inline)]?,
+) -> Document {
   let raw_lines = split_lines(input)
   let (frontmatter, body_start) = parse_frontmatter(raw_lines)
 
@@ -1107,9 +1202,11 @@ pub fn parse_document(input : String) -> Document {
   }
 
   let missing_refs : Array[(Int32, String)] = []
-  let blocks = parse_blocks_from_lines(
-    body_lines, body_nums, refs, missing_refs,
-  )
+  let blocks = parse_blocks_from_lines(body_lines, body_nums, {
+    refs,
+    missing_refs,
+    resources,
+  })
   { frontmatter, blocks, missing_refs, }
 }
 

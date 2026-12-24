@@ -24,6 +24,8 @@ pub fn get_theme(String) -> Theme
 
 pub fn highlight_code(String, String) -> String
 
+pub fn inspect_article_json(String) -> String
+
 pub fn is_valid_hex_color(String) -> Bool
 
 pub fn lint_json(String) -> String
