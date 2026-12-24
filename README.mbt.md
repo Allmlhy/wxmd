@@ -89,4 +89,4 @@ v0.4.0 包含 68 个常规 MoonBit 测试、12 个快照测试，以及 5 个 No
 
 ## 参考与许可
 
-编辑器交互参考了 [doocs/md](https://github.com/doocs/md) 和 [markdown-nice](https://github.com/markdown-nice/markdown-nice)。解析器、内联渲染、词法高亮和发布检查使用 MoonBit 实现。项目采用 [Apache-2.0](LICENSE) 协议。
+编辑器交互思路参考了 [doocs/md](https://github.com/doocs/md)（WTFPL）和 [mdnice/markdown-nice](https://github.com/mdnice/markdown-nice)（GPL-3.0），未复用其源码。解析器、内联渲染、词法高亮和发布检查均使用 MoonBit 独立实现。项目采用 [Apache-2.0](LICENSE) 协议。
